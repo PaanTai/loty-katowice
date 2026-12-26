@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loty z Katowic: Bari i Sardynia</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3f7f8, #0f1b20);
+    --panel: light-dark(#ffffff, #172830);
+    --ink: light-dark(#12303b, #e4eff2);
+    --muted: light-dark(#54707a, #9bb3bb);
+    --line: light-dark(#d5e1e4, #29404a);
+    --sea: light-dark(#0b6e80, #5cc4d6);
+    --good: light-dark(#0f6b3f, #7fdca8);
+    --good-bg: light-dark(#d8f1e3, #173d2b);
+    --ok: light-dark(#805300, #f1c670);
+    --ok-bg: light-dark(#fdeec9, #40310f);
+    --bad: light-dark(#a3301f, #ffa593);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  main { max-width: 980px; margin: 0 auto; padding: 36px 16px 64px; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.15; margin: 0 0 6px; text-wrap: balance; }
+  h2 { font-size: 1.15rem; margin: 36px 0 12px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  #warning { color: var(--bad); margin-top: 6px; }
+  #best { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card strong { display: block; font-size: 2rem; line-height: 1.2; }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 10px 14px; text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+  tbody tr { border-top: 1px solid var(--line); }
+  #months td, #months thead th:not(:first-child) { text-align: center; padding-inline: 8px; }
+  #months tbody th { color: var(--ink); font-size: 1rem; }
+  .price { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 600; }
+  .ideal { background: var(--good-bg); color: var(--good); }
+  .ok { background: var(--ok-bg); color: var(--ok); }
+  .drop { color: var(--good); } .rise { color: var(--bad); }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 12px; }
+  label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 10px; }
+  a { color: var(--sea); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
+  .trip { margin-top: 12px; }
+  .trip p { padding: 14px 14px 10px; }
+  .trip tr.planned { background: light-dark(#e6f3f6, #1d3640); }
+  h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
+  #empty { padding: 24px 18px; }
+  footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Loty z Katowic do Bari i na Sardynię</h1>
+  <p class="muted" id="status">Wczytuję ceny…</p>
+  <p id="warning" role="alert" hidden></p>
+
+  <h2>Twoje wyjazdy</h2>
+  <p class="muted">Podświetlone są wybrane dni powrotu, pozostałe to dni obok.</p>
+  <section id="trips" aria-label="Twoje wyjazdy"></section>
+
+  <h2>Najtańsze loty w jedną stronę</h2>
+  <section id="best" aria-label="Najtańsze loty"></section>
+
+  <h2>Najtańszy lot w każdym miesiącu</h2>
+  <div class="scroll"><table id="months"><thead></thead><tbody></tbody></table></div>
+
+  <h2>Wszystkie loty</h2>
+  <div class="controls">
+    <label>Kierunek
+      <select id="region">
+        <option value="">Bari i Sardynia</option>
+        <option value="bari">Bari</option>
+        <option value="sardynia">Sardynia</option>
+      </select></label>
+    <label>Cena
+      <select id="limit">
+        <option value="ideal">do 120 zł</option>
+        <option value="max" selected>do 160 zł</option>
+        <option value="all">każda</option>
+      </select></label>
+    <label>Kolejność
+      <select id="sort">
+        <option value="price">od najtańszych</option>
+        <option value="date">według daty</option>
+      </select></label>
+  </div>
+  <div class="scroll">
+    <table id="flights">
+      <thead><tr><th>Data</th><th>Dokąd</th><th>Godziny</th><th>Cena za osobę</th><th>Zmiana ceny</th><th>Rezerwacja</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="empty" hidden></p>
+  </div>
+
+  <footer class="muted">Ceny Ryanair w jedną stronę za 1 dorosłego, z małym bagażem podręcznym.
+    Przy kilku osobach cena za osobę może być wyższa. Ostateczną cenę sprawdź przed zakupem na stronie Ryanair.</footer>
+</main>
+
+<script>
+window.FLIGHTS = /*DATA*/null;
+const $ = (id) => document.getElementById(id);
+const zl = (n) => n.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
+const fmtDate = (s) => new Date(s).toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+const time = (s) => s.slice(11, 16);
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const priceClass = (p, L) => 'price ' + (p <= L.ideal ? 'ideal' : p <= L.max ? 'ok' : '');
+
+function changeCell(f) {
+  const diff = f.before == null ? 0 : f.price - f.before;
+  return diff ? el('td', `${diff < 0 ? 'taniej' : 'drożej'} o ${zl(Math.abs(diff))}`, diff < 0 ? 'drop' : 'rise')
+    : el('td', '–', 'muted');
+}
+
+function bookingLink(f, D, back) {
+  const a = el('a', 'Sprawdź w Ryanair');
+  a.href = 'https://www.ryanair.com/pl/pl/trip/flights/select?' + new URLSearchParams({
+    adults: 1, teens: 0, children: 0, infants: 0, dateOut: f.departure.slice(0, 10),
+    ...(back && { dateIn: back.departure.slice(0, 10) }),
+    isReturn: !!back, originIata: D.origin, destinationIata: f.to });
+  a.target = '_blank';
+  a.rel = 'noopener';
+  return a;
+}
+
+function render() {
+  const D = window.FLIGHTS;
+  if (!D) {
+    $('status').textContent = 'Brak danych. Uruchom w tym folderze: node update.mjs';
+    return;
+  }
+  const L = D.limits;
+  const names = Object.fromEntries(D.routes.map((r) => [r.code, r]));
+  const now = Date.now();
+  const flights = D.flights.filter((f) => names[f.to] && new Date(f.departure) > now);
+
+  const when = (s) => new Date(s).toLocaleString('pl-PL', { dateStyle: 'long', timeStyle: 'short' });
+  $('status').textContent = D.updatedAt ? `Ceny z ${when(D.updatedAt)}, odświeżane co godzinę` : 'Dane są niepełne';
+  const stale = !D.updatedAt || now - new Date(D.updatedAt) > 2.5 * 3600e3;
+  $('warning').hidden = !D.errors.length && !stale;
+  $('warning').textContent = D.errors.length
+    ? `Ostatnia próba (${when(D.attemptedAt)}) nie pobrała wszystkich cen, część może być nieaktualna.`
+    : 'Ceny nie odświeżyły się od ponad 2 godzin. Najnowsze pobranie mogło się opóźnić albo nie udać.';
+
+  $('trips').replaceChildren(...D.trips.map((t) => {
+    const box = el('div', null, 'scroll trip');
+    const out = flights.find((f) => f.to === t.to && f.departure.startsWith(t.out));
+    box.append(el('h3', t.name));
+    box.append(el('p', out
+      ? `Wylot ${fmtDate(out.departure)}, ${time(out.departure)}–${time(out.arrival)}: ${zl(out.price)}`
+      : `Wylot ${fmtDate(t.out + 'T12:00')}: brak lotu w sprzedaży`));
+    const table = el('table'), thead = el('thead'), tbody = el('tbody'), hr = el('tr');
+    hr.append(...['Powrót', 'Godziny', 'Cena powrotu', 'Zmiana ceny', 'Razem za osobę', 'Rezerwacja'].map((x) => el('th', x)));
+    thead.append(hr);
+    for (const day of t.days) {
+      const back = D.returns.find((f) => f.from === t.to && f.departure.startsWith(day));
+      const tr = el('tr', null, day >= t.backFrom && day <= t.backTo ? 'planned' : '');
+      tr.append(el('td', fmtDate(day + 'T12:00')));
+      if (back) {
+        const total = el('td'), book = el('td');
+        total.append(out ? el('strong', zl(out.price + back.price)) : '–');
+        if (out) book.append(bookingLink(out, D, back));
+        tr.append(el('td', `${time(back.departure)}–${time(back.arrival)}`), el('td', zl(back.price)), changeCell(back), total, book);
+      } else {
+        const none = el('td', 'brak lotu w sprzedaży', 'muted');
+        none.colSpan = 5;
+        tr.append(none);
+      }
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    box.append(table);
+    return box;
+  }));
+
+  $('best').replaceChildren(...D.routes.map((r) => {
+    const card = el('div', null, 'card');
+    const f = flights.filter((x) => x.to === r.code).sort((a, b) => a.price - b.price)[0];
+    card.append(el('span', `${r.name}, najtaniej`, 'muted'));
+    if (f) card.append(el('strong', zl(f.price)), el('p', `${fmtDate(f.departure)}, ${time(f.departure)}`), bookingLink(f, D));
+    else card.append(el('p', 'Brak lotów w sprzedaży'));
+    return card;
+  }));
+
+  const head = el('tr');
+  head.append(el('th', 'Kierunek'), ...D.months.map((m) =>
+    el('th', new Date(m + '-01T12:00').toLocaleDateString('pl-PL', { month: 'short', year: '2-digit' }))));
+  $('months').tHead.replaceChildren(head);
+  $('months').tBodies[0].replaceChildren(...D.routes.map((r) => {
+    const tr = el('tr');
+    tr.append(el('th', r.name));
+    for (const m of D.months) {
+      const td = el('td');
+      const prices = flights.filter((f) => f.to === r.code && f.departure.startsWith(m)).map((f) => f.price);
+      if (prices.length) {
+        const min = Math.min(...prices);
+        td.append(el('span', String(Math.ceil(min)), priceClass(min, L)));
+      } else td.append(el('span', '–', 'muted'));
+      tr.append(td);
+    }
+    return tr;
+  }));
+
+  const region = $('region').value;
+  const inRegion = flights.filter((f) => !region || names[f.to].region === region);
+  const limit = L[$('limit').value] ?? Infinity;
+  const byDate = (a, b) => a.departure.localeCompare(b.departure);
+  const rows = inRegion.filter((f) => f.price <= limit)
+    .sort($('sort').value === 'date' ? byDate : (a, b) => a.price - b.price || byDate(a, b));
+
+  $('flights').hidden = !rows.length;
+  $('empty').hidden = !!rows.length;
+  if (!rows.length) {
+    const min = Math.min(...inRegion.map((f) => f.price));
+    $('empty').textContent = inRegion.length
+      ? `Teraz nie ma lotów do ${limit} zł. Najtańszy kosztuje ${zl(min)}.`
+      : 'Teraz nie ma lotów w sprzedaży na tym kierunku.';
+  }
+  $('flights').tBodies[0].replaceChildren(...rows.map((f) => {
+    const tr = el('tr');
+    const price = el('td'); price.append(el('span', zl(f.price), priceClass(f.price, L)));
+    const book = el('td'); book.append(bookingLink(f, D));
+    tr.append(el('td', fmtDate(f.departure)), el('td', names[f.to].name),
+      el('td', `${time(f.departure)}–${time(f.arrival)}`), price, changeCell(f), book);
+    return tr;
+  }));
+}
+
+// Wybrane filtry są w adresie, więc przetrwają odświeżenie strony.
+const FILTERS = ['region', 'limit', 'sort'];
+const saved = new URLSearchParams(location.hash.slice(1));
+for (const id of FILTERS) {
+  if ([...$(id).options].some((o) => o.value === saved.get(id))) $(id).value = saved.get(id);
+  $(id).addEventListener('change', () => {
+    location.hash = new URLSearchParams(FILTERS.map((f) => [f, $(f).value]));
+    render();
+  });
+}
+render();
+// Otwarta strona sama wczytuje nowe ceny co 5 minut.
+setTimeout(() => location.reload(), 5 * 60e3);
+</script>
+</body>
+</html>

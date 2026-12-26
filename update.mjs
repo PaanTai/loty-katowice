@@ -1,0 +1,160 @@
+// Pobiera ceny lotów Ryanair z Katowic do Bari i na Sardynię i zapisuje stronę index.html (wygląd: template.html).
+// Uruchomienie: node update.mjs
+import { readFile, writeFile, rename } from 'node:fs/promises';
+
+const ORIGIN = 'KTW';
+const DESTINATIONS = {
+  BRI: { name: 'Bari', region: 'bari' },
+  AHO: { name: 'Alghero', region: 'sardynia' },
+  CAG: { name: 'Cagliari', region: 'sardynia' },
+  OLB: { name: 'Olbia', region: 'sardynia' },
+};
+const MONTHS_AHEAD = 12;
+const LIMITS = { ideal: 120, max: 160 };
+
+// Zaplanowane wyjazdy: dzień wylotu i zakres dni powrotu. Tu zmienisz terminy.
+const TRIPS = [
+  { name: 'Sardynia', to: 'AHO', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
+  { name: 'Bari', to: 'BRI', out: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
+];
+const NEARBY_DAYS = 2;
+
+const DATA_FILE = new URL('./data.json', import.meta.url);
+const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
+const PAGE_FILE = new URL('./index.html', import.meta.url);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function getJson(url) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      if (attempt === 3) throw err;
+      await sleep(attempt * 3000);
+    }
+  }
+}
+
+async function loadPrevious() {
+  try {
+    return JSON.parse(await readFile(DATA_FILE, 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn(`Pomijam poprzednie dane: ${err.message}`);
+    return null;
+  }
+}
+
+function upcomingMonths() {
+  const now = new Date();
+  return Array.from({ length: MONTHS_AHEAD }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+}
+
+const previous = await loadPrevious();
+const oldFlights = previous?.flights ?? [];
+const errors = [];
+
+// Lista tras jest sprawdzana za każdym razem, więc nowe połączenie (np. Cagliari) pojawi się samo.
+let routes;
+try {
+  const list = await getJson(
+    `https://www.ryanair.com/api/views/locate/searchWidget/routes/pl/airport/${ORIGIN}`);
+  const served = new Set(list.map((r) => r.arrivalAirport.code));
+  routes = Object.keys(DESTINATIONS).filter((code) => served.has(code));
+} catch (err) {
+  errors.push(`lista tras: ${err.message}`);
+  routes = previous?.routes?.map((r) => r.code) ?? ['BRI', 'AHO'];
+}
+
+// Pobiera najtańszy lot na każdy dzień miesiąca. Gdy się nie uda, zostają poprzednie ceny,
+// a strona pokazuje ostrzeżenie.
+async function fetchMonth(from, to, month, old) {
+  try {
+    const data = await getJson(
+      `https://services-api.ryanair.com/farfnd/v4/oneWayFares/${from}/${to}/cheapestPerDay` +
+      `?outboundMonthOfDate=${month}-01&currency=PLN`);
+    return data.outbound.fares
+      .filter((fare) => fare.price && !fare.soldOut && !fare.unavailable)
+      .map((fare) => {
+        if (fare.price.currencyCode !== 'PLN') throw new Error(`waluta ${fare.price.currencyCode}`);
+        const price = fare.price.value;
+        const last = old.find((f) => f.to === to && (f.from ?? from) === from && f.departure === fare.departureDate);
+        return {
+          from,
+          to,
+          departure: fare.departureDate,
+          arrival: fare.arrivalDate,
+          price,
+          // Ostatnia inna cena, do pokazania spadku lub wzrostu.
+          before: last ? (last.price !== price ? last.price : last.before) : null,
+        };
+      });
+  } catch (err) {
+    errors.push(`${from}-${to} ${month}: ${err.message}`);
+    return old.filter((f) => f.to === to && (f.from ?? from) === from && f.departure.startsWith(month));
+  } finally {
+    await sleep(250);
+  }
+}
+
+const months = upcomingMonths();
+const flights = [];
+for (const to of routes) {
+  for (const month of months) flights.push(...await fetchMonth(ORIGIN, to, month, oldFlights));
+}
+
+// Powroty tylko dla zaplanowanych wyjazdów, razem z dniami tuż przed i po terminie.
+const shiftDay = (day, n) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const today = new Date().toLocaleDateString('sv-SE');
+const trips = TRIPS.filter((t) => t.out >= today).map((t) => {
+  const days = [];
+  for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
+    if (d > t.out) days.push(d);
+  }
+  return { ...t, days };
+});
+const returnMonths = new Set(trips.flatMap((t) => t.days.map((d) => `${t.to}|${d.slice(0, 7)}`)));
+const returns = [];
+for (const key of returnMonths) {
+  const [from, month] = key.split('|');
+  returns.push(...await fetchMonth(from, ORIGIN, month, previous?.returns ?? []));
+}
+const now = new Date().toISOString();
+const result = {
+  updatedAt: errors.length ? previous?.updatedAt ?? null : now,
+  attemptedAt: now,
+  errors,
+  limits: LIMITS,
+  origin: ORIGIN,
+  months,
+  trips,
+  returns,
+  routes: routes.map((code) => ({ code, ...DESTINATIONS[code] })),
+  flights: flights.sort((a, b) => a.price - b.price || a.departure.localeCompare(b.departure)),
+};
+
+// Zapis przez plik tymczasowy, żeby strona nigdy nie wczytała połowy danych.
+async function save(file, text) {
+  const tmp = new URL(`${file.href}.tmp`);
+  await writeFile(tmp, text);
+  await rename(tmp, file);
+}
+const json = JSON.stringify(result);
+const template = await readFile(TEMPLATE_FILE, 'utf8');
+await save(PAGE_FILE, template.replace('/*DATA*/null', () => json.replaceAll('<', '\\u003c')));
+await save(DATA_FILE, json);
+
+const count = (limit) => flights.filter((f) => f.price <= limit).length;
+console.log(`Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
+  `do ${LIMITS.max} zł: ${count(LIMITS.max)}, błędy: ${errors.length}`);
+errors.forEach((e) => console.error(e));
+if (errors.length) process.exitCode = 1;
