@@ -3,7 +3,7 @@ name: Aktualizacja cen lotów
 on:
   schedule:
     # Nie o pełnej godzinie, bo wtedy GitHub najczęściej opóźnia zadania.
-    - cron: '17 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 concurrency:
