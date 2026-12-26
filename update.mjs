@@ -21,6 +21,8 @@ const TRIPS = [
   { name: 'Bari', to: 'BRI', out: '2027-07-24', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
+// Liczba dorosłych: do sum na stronie i do linków. Ryanair podaje skryptowi tylko cenę za 1 osobę.
+const PEOPLE = 3;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
@@ -156,6 +158,7 @@ const result = {
   fullAttemptAt: full ? now : previous.fullAttemptAt,
   errors,
   limits: LIMITS,
+  people: PEOPLE,
   origin: ORIGIN,
   months,
   trips,

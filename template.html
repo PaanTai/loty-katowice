@@ -63,11 +63,14 @@
   .planned td:first-child { color: var(--good); font-weight: 600; }
   .pick { background: var(--good-soft); color: var(--good); font-weight: 600; padding: 2px 8px; border-radius: 6px; }
   .trip td strong { color: var(--gold); }
+  .trip td small { display: block; font-size: .9rem; color: var(--muted); }
   h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
   .outs { display: grid; gap: 8px; padding: 0 14px 14px; max-width: 480px; }
   .outs button { display: flex; justify-content: space-between; gap: 10px; min-height: 44px; margin: 0; padding: 8px 12px;
     align-items: center; text-align: left; color: var(--good); background: transparent; border: 1px solid var(--line); }
   .outs button[aria-pressed="true"] { background: var(--good-soft); border-color: var(--good); }
+  .outs b { font-weight: 600; }
+  .outs b:last-child { white-space: nowrap; }
   .outs span { color: var(--muted); padding: 4px 13px; }
   #empty { padding: 24px 18px; }
   footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
@@ -89,7 +92,7 @@
 
     .trip tr { grid-template-columns: 1fr auto; }
     .trip td:nth-child(5) { grid-area: 1 / 2; font-size: 1.15rem; text-align: right; }
-    .trip td:nth-child(5)::before { content: "razem "; font-size: 1rem; color: var(--muted); }
+    .trip td:nth-child(5)::before { content: attr(data-people) " "; font-size: 1rem; color: var(--muted); }
     .trip td:nth-child(2) { grid-area: 2 / 1; }
     .trip td:nth-child(3) { grid-area: 2 / 2; color: var(--muted); text-align: right; }
     .trip td:nth-child(3)::before { content: "powrót "; }
@@ -133,7 +136,7 @@
   <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <span class="muted" id="refresh-info" role="status"></span></p>
 
   <h2>Twoje wyjazdy</h2>
-  <p class="muted">Na zielono: wybrane dni wylotu i powrotu. Pozostałe to dni obok.</p>
+  <p class="muted">Suma w obie strony dla <span id="people">wszystkich</span>, ceny pojedynczych lotów za osobę. Na zielono: wybrane dni wylotu i powrotu.</p>
   <section id="trips" aria-label="Twoje wyjazdy"></section>
 
   <h2>Najtańsze loty w jedną stronę</h2>
@@ -170,14 +173,14 @@
     <p id="empty" hidden></p>
   </div>
 
-  <footer class="muted">Ceny Ryanair w jedną stronę za 1 dorosłego, z małym bagażem podręcznym.
-    Przy kilku osobach cena za osobę może być wyższa. Ostateczną cenę sprawdź przed zakupem na stronie Ryanair.</footer>
+  <footer class="muted">Ceny pojedynczych lotów Ryanair są za 1 dorosłego, z małym bagażem podręcznym. Sumy wyjazdów to cena za osobę razy liczba osób.
+    Gdy tanich miejsc jest mniej niż osób, prawdziwa cena będzie wyższa. Ostateczną cenę sprawdź przed zakupem na stronie Ryanair.</footer>
 </main>
 
 <script>
 window.FLIGHTS = /*DATA*/null;
 const $ = (id) => document.getElementById(id);
-const zl = (n) => n.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
+const zl = (n) => n.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00a0zł';
 const fmtDate = (s) => new Date(s).toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 const time = (s) => s.slice(11, 16);
 
@@ -198,7 +201,7 @@ function changeCell(f) {
 function bookingLink(f, D, back) {
   const a = el('a', 'Sprawdź w Ryanair');
   a.href = 'https://www.ryanair.com/pl/pl/trip/flights/select?' + new URLSearchParams({
-    adults: 1, teens: 0, children: 0, infants: 0, dateOut: f.departure.slice(0, 10),
+    adults: D.people ?? 1, teens: 0, children: 0, infants: 0, dateOut: f.departure.slice(0, 10),
     ...(back && { dateIn: back.departure.slice(0, 10) }),
     isReturn: !!back, originIata: D.origin, destinationIata: f.to });
   a.target = '_blank';
@@ -216,6 +219,9 @@ function render() {
     return;
   }
   const L = D.limits;
+  const people = D.people ?? 1;
+  const peopleText = people === 1 ? '1 osoba' : people < 5 ? `${people} osoby` : `${people} osób`;
+  $('people').textContent = people === 1 ? '1 osoby' : `${people} osób`;
   const names = Object.fromEntries(D.routes.map((r) => [r.code, r]));
   const now = Date.now();
   const flights = D.flights.filter((f) => names[f.to] && new Date(f.departure) > now);
@@ -259,7 +265,7 @@ function render() {
       : ' brak lotu w sprzedaży');
     if (lastOut === t.out) box.append(outLine);
     const table = el('table'), thead = el('thead'), tbody = el('tbody'), hr = el('tr');
-    hr.append(...['Powrót', 'Godziny', 'Cena powrotu', 'Zmiana ceny', 'Razem za osobę', 'Rezerwacja'].map((x) => el('th', x)));
+    hr.append(...['Powrót', 'Godziny', 'Powrót za osobę', 'Zmiana ceny', `Razem, ${peopleText}`, 'Rezerwacja'].map((x) => el('th', x)));
     thead.append(hr);
     for (const day of t.days) {
       const back = D.returns.find((f) => f.from === t.to && f.departure.startsWith(day));
@@ -267,7 +273,9 @@ function render() {
       tr.append(el('td', fmtDate(day + 'T12:00')));
       if (back) {
         const total = el('td'), book = el('td');
-        total.append(out ? el('strong', zl(out.price + back.price)) : '–');
+        total.dataset.people = peopleText;
+        if (out) total.append(el('strong', zl((out.price + back.price) * people)), el('small', `${zl(out.price + back.price)} za osobę`));
+        else total.append('–');
         if (out) book.append(bookingLink(out, D, back));
         tr.append(el('td', `${time(back.departure)}–${time(back.arrival)}`), el('td', zl(back.price)), changeCell(back), total, book);
       } else {
@@ -280,7 +288,7 @@ function render() {
           a.target = '_blank';
           a.rel = 'noopener';
           none.className = '';
-          none.textContent = `${w.time} Wizz Air, ${zl(w.price)} (cena z ${new Date(w.checked + 'T12:00').toLocaleDateString('pl-PL')}, nieodświeżana) `;
+          none.textContent = `${w.time} Wizz Air, ${zl(w.price)} za osobę (cena z ${new Date(w.checked + 'T12:00').toLocaleDateString('pl-PL')}, nieodświeżana) `;
           none.append(a);
         }
         tr.append(none);
