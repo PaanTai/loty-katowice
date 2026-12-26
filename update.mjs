@@ -21,6 +21,8 @@ const TRIPS = [
   { name: 'Bari', to: 'BRI', out: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
+// Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
+const FULL_EVERY_MINUTES = 30;
 
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
@@ -62,16 +64,20 @@ const previous = await loadPrevious();
 const oldFlights = previous?.flights ?? [];
 const errors = [];
 
-// Lista tras jest sprawdzana za każdym razem, więc nowe połączenie (np. Cagliari) pojawi się samo.
-let routes;
-try {
+const months = upcomingMonths();
+// Minuta zapasu, bo uruchomienia nie są co do sekundy.
+const full = !previous?.fullAttemptAt || previous.months.join() !== months.join() ||
+  Date.now() - new Date(previous.fullAttemptAt) > (FULL_EVERY_MINUTES - 1) * 60e3;
+
+// Lista tras jest sprawdzana przy każdym pełnym pobraniu, więc nowe połączenie (np. Cagliari) pojawi się samo.
+let routes = previous?.routes?.map((r) => r.code) ?? ['BRI', 'AHO'];
+if (full) try {
   const list = await getJson(
     `https://www.ryanair.com/api/views/locate/searchWidget/routes/pl/airport/${ORIGIN}`);
   const served = new Set(list.map((r) => r.arrivalAirport.code));
   routes = Object.keys(DESTINATIONS).filter((code) => served.has(code));
 } catch (err) {
   errors.push(`lista tras: ${err.message}`);
-  routes = previous?.routes?.map((r) => r.code) ?? ['BRI', 'AHO'];
 }
 
 // Pobiera najtańszy lot na każdy dzień miesiąca. Gdy się nie uda, zostają poprzednie ceny,
@@ -105,10 +111,15 @@ async function fetchMonth(from, to, month, old) {
   }
 }
 
-const months = upcomingMonths();
 const flights = [];
 for (const to of routes) {
-  for (const month of months) flights.push(...await fetchMonth(ORIGIN, to, month, oldFlights));
+  for (const month of months) {
+    if (full || TRIPS.some((t) => t.to === to && t.out.startsWith(month))) {
+      flights.push(...await fetchMonth(ORIGIN, to, month, oldFlights));
+    } else {
+      flights.push(...oldFlights.filter((f) => f.to === to && f.departure.startsWith(month)));
+    }
+  }
 }
 
 // Powroty tylko dla zaplanowanych wyjazdów, razem z dniami tuż przed i po terminie.
@@ -141,6 +152,8 @@ const now = new Date().toISOString();
 const result = {
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
   attemptedAt: now,
+  fullAt: full && !errors.length ? now : previous?.fullAt ?? null,
+  fullAttemptAt: full ? now : previous.fullAttemptAt,
   errors,
   limits: LIMITS,
   origin: ORIGIN,
@@ -164,7 +177,7 @@ await save(PAGE_FILE, template.replace('/*DATA*/null', () => json.replaceAll('<'
 await save(DATA_FILE, json);
 
 const count = (limit) => flights.filter((f) => f.price <= limit).length;
-console.log(`Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
+console.log(`${full ? 'Pełne pobranie' : 'Tylko wyjazdy'}. Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
   `do ${LIMITS.max} zł: ${count(LIMITS.max)}, błędy: ${errors.length}`);
 errors.forEach((e) => console.error(e));
 if (errors.length) process.exitCode = 1;

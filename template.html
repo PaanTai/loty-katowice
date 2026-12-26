@@ -152,7 +152,8 @@ function render() {
   const flights = D.flights.filter((f) => names[f.to] && new Date(f.departure) > now);
 
   const when = (s) => new Date(s).toLocaleString('pl-PL', { dateStyle: 'long', timeStyle: 'short' });
-  $('status').textContent = D.updatedAt ? `Ceny z ${when(D.updatedAt)}, odświeżane co około 30 minut` : 'Dane są niepełne';
+  $('status').textContent = D.updatedAt ? `Ceny wyjazdów z ${when(D.updatedAt)}, sprawdzane co około 5 minut.`
+    + (D.fullAt ? ` Pozostałe loty z ${when(D.fullAt)}, sprawdzane co około 30 minut.` : '') : 'Dane są niepełne';
   const stale = !D.updatedAt || now - new Date(D.updatedAt) > 2.5 * 3600e3;
   $('warning').hidden = !D.errors.length && !stale;
   $('warning').textContent = D.errors.length
