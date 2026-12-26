@@ -64,6 +64,11 @@
   .pick { background: var(--good-soft); color: var(--good); font-weight: 600; padding: 2px 8px; border-radius: 6px; }
   .trip td strong { color: var(--gold); }
   h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
+  .outs { display: grid; gap: 8px; padding: 0 14px 14px; max-width: 480px; }
+  .outs button { display: flex; justify-content: space-between; gap: 10px; min-height: 44px; margin: 0; padding: 8px 12px;
+    align-items: center; text-align: left; color: var(--good); background: transparent; border: 1px solid var(--line); }
+  .outs button[aria-pressed="true"] { background: var(--good-soft); border-color: var(--good); }
+  .outs span { color: var(--muted); padding: 4px 13px; }
   #empty { padding: 24px 18px; }
   footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -201,6 +206,9 @@ function bookingLink(f, D, back) {
   return a;
 }
 
+// Dzień wylotu wybrany przez użytkownika, gdy wyjazd ma kilka możliwych dni.
+const chosenOut = {};
+
 function render() {
   const D = window.FLIGHTS;
   if (!D) {
@@ -223,13 +231,33 @@ function render() {
 
   $('trips').replaceChildren(...D.trips.map((t) => {
     const box = el('div', null, 'scroll trip');
-    const out = [...flights, ...D.tripFlights].find((f) => f.to === t.to && f.departure.startsWith(t.out));
+    const lastOut = t.outTo ?? t.out;
+    const outs = [...flights, ...D.tripFlights].filter((f) => f.to === t.to
+      && f.departure.slice(0, 10) >= t.out && f.departure.slice(0, 10) <= lastOut);
+    const out = outs.find((f) => f.departure === chosenOut[t.to]) ?? outs.sort((a, b) => a.price - b.price)[0];
     box.append(el('h3', t.name));
+    if (lastOut > t.out) {
+      box.append(el('p', 'Wybierz dzień wylotu, a sumy niżej się przeliczą:'));
+      const list = el('div', null, 'outs');
+      for (const d = new Date(t.out + 'T12:00Z'); d.toISOString().slice(0, 10) <= lastOut; d.setUTCDate(d.getUTCDate() + 1)) {
+        const day = d.toISOString().slice(0, 10);
+        const f = outs.find((x) => x.departure.startsWith(day));
+        const label = new Date(day + 'T12:00').toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long' });
+        if (!f) { list.append(el('span', `${label}: brak lotu Ryanair`)); continue; }
+        const b = el('button');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', f === out);
+        b.append(el('b', `${label}, ${time(f.departure)}–${time(f.arrival)}`), el('b', zl(f.price)));
+        b.addEventListener('click', () => { chosenOut[t.to] = f.departure; render(); });
+        list.append(b);
+      }
+      box.append(list);
+    }
     const outLine = el('p', 'Wylot ');
     outLine.append(el('span', fmtDate(t.out + 'T12:00'), 'pick'), out
       ? ` ${time(out.departure)}–${time(out.arrival)}, ${zl(out.price)}`
       : ' brak lotu w sprzedaży');
-    box.append(outLine);
+    if (lastOut === t.out) box.append(outLine);
     const table = el('table'), thead = el('thead'), tbody = el('tbody'), hr = el('tr');
     hr.append(...['Powrót', 'Godziny', 'Cena powrotu', 'Zmiana ceny', 'Razem za osobę', 'Rezerwacja'].map((x) => el('th', x)));
     thead.append(hr);
@@ -308,7 +336,7 @@ function render() {
       : 'Teraz nie ma lotów w sprzedaży na tym kierunku.';
   }
   $('flights').tBodies[0].replaceChildren(...rows.map((f) => {
-    const tr = el('tr', null, D.trips.some((t) => t.to === f.to && f.departure.startsWith(t.out)) ? 'planned' : '');
+    const tr = el('tr', null, D.trips.some((t) => t.to === f.to && f.departure.slice(0, 10) >= t.out && f.departure.slice(0, 10) <= (t.outTo ?? t.out)) ? 'planned' : '');
     const price = el('td'); price.append(el('span', zl(f.price), priceClass(f.price, L)));
     const book = el('td'); book.append(bookingLink(f, D));
     tr.append(el('td', fmtDate(f.departure)), el('td', names[f.to].name),

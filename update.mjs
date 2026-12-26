@@ -12,13 +12,13 @@ const DESTINATIONS = {
 const MONTHS_AHEAD = 12;
 const LIMITS = { ideal: 120, max: 160 };
 
-// Zaplanowane wyjazdy: dzień wylotu i zakres dni powrotu. Tu zmienisz terminy.
+// Zaplanowane wyjazdy: dzień wylotu (out, a przy zakresie też outTo) i zakres dni powrotu. Tu zmienisz terminy.
 const TRIPS = [
   { name: 'Sardynia', to: 'AHO', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
   // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
   { name: 'Neapol', to: 'NAP', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
     wizz: { day: '2027-04-23', time: '15:15', price: 419, checked: '2026-12-26' } },
-  { name: 'Bari', to: 'BRI', out: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
+  { name: 'Bari', to: 'BRI', out: '2027-07-23', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
@@ -114,7 +114,7 @@ async function fetchMonth(from, to, month, old) {
 const flights = [];
 for (const to of routes) {
   for (const month of months) {
-    if (full || TRIPS.some((t) => t.to === to && t.out.startsWith(month))) {
+    if (full || TRIPS.some((t) => t.to === to && [t.out, t.outTo].some((d) => d?.startsWith(month)))) {
       flights.push(...await fetchMonth(ORIGIN, to, month, oldFlights));
     } else {
       flights.push(...oldFlights.filter((f) => f.to === to && f.departure.startsWith(month)));
@@ -129,10 +129,10 @@ const shiftDay = (day, n) => {
   return d.toISOString().slice(0, 10);
 };
 const today = new Date().toLocaleDateString('sv-SE');
-const trips = TRIPS.filter((t) => t.out >= today).map((t) => {
+const trips = TRIPS.map((t) => ({ outTo: t.out, ...t })).filter((t) => t.outTo >= today).map((t) => {
   const days = [];
   for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
-    if (d > t.out) days.push(d);
+    if (d > t.outTo) days.push(d);
   }
   return { ...t, days };
 });
