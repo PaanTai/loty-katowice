@@ -1,6 +1,6 @@
 // Pobiera ceny lotów Ryanair z Katowic do Bari i na Sardynię i zapisuje stronę index.html (wygląd: template.html).
 // Uruchomienie: node update.mjs
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 
 const ORIGIN = 'KTW';
 const DESTINATIONS = {
@@ -23,12 +23,15 @@ const TRIPS = [
 const NEARBY_DAYS = 2;
 // Liczba dorosłych: do sum na stronie i do linków. Ryanair podaje skryptowi tylko cenę za 1 osobę.
 const PEOPLE = 3;
+// Najmniejszy spadek ceny za osobę (w obie strony), o którym wysyłamy powiadomienie.
+const MIN_DROP = 1;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
 const PAGE_FILE = new URL('./index.html', import.meta.url);
+const ALERT_FILE = new URL('./alert.md', import.meta.url);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -150,6 +153,38 @@ for (const t of trips.filter((t) => !routes.includes(t.to))) {
   tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
 }
 
+// Spadki ceny za osobę dla każdej pary wybranych dni. Cena odniesienia rośnie razem z ceną,
+// a maleje dopiero po wysłaniu powiadomienia, więc kilka małych spadków też się zsumuje.
+const refs = { ...previous?.refs };
+const drops = [];
+const zl = (n) => `${n.toFixed(2).replace('.', ',')} zł`;
+const shortDay = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
+for (const t of trips) {
+  const outs = [...flights, ...tripFlights].filter((f) => f.to === t.to
+    && f.departure.slice(0, 10) >= t.out && f.departure.slice(0, 10) <= t.outTo);
+  const backs = returns.filter((f) => f.from === t.to
+    && f.departure.slice(0, 10) >= t.backFrom && f.departure.slice(0, 10) <= t.backTo);
+  for (const out of outs) {
+    for (const back of backs) {
+      const key = `${t.to}|${out.departure.slice(0, 10)}|${back.departure.slice(0, 10)}`;
+      const total = Math.round((out.price + back.price) * 100) / 100;
+      const ref = refs[key];
+      if (ref != null && total <= ref - MIN_DROP) {
+        drops.push(`- **${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę** ` +
+          `(było ${zl(ref)}, taniej o ${zl(ref - total)}). Dla ${PEOPLE} osób: ${zl(total * PEOPLE)}.`);
+        refs[key] = total;
+      } else if (ref == null || total > ref) {
+        refs[key] = total;
+      }
+    }
+  }
+}
+await rm(ALERT_FILE, { force: true });
+if (drops.length) {
+  await writeFile(ALERT_FILE, `@PaanTai Spadek ceny lotów:\n\n${drops.join('\n')}\n\n` +
+    'Zobacz na stronie: https://paantai.github.io/loty-katowice/\n');
+}
+
 const now = new Date().toISOString();
 const result = {
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
@@ -164,6 +199,7 @@ const result = {
   trips,
   returns,
   tripFlights,
+  refs,
   routes: routes.map((code) => ({ code, ...DESTINATIONS[code] })),
   flights: flights.sort((a, b) => a.price - b.price || a.departure.localeCompare(b.departure)),
 };
@@ -182,5 +218,6 @@ await save(DATA_FILE, json);
 const count = (limit) => flights.filter((f) => f.price <= limit).length;
 console.log(`${full ? 'Pełne pobranie' : 'Tylko wyjazdy'}. Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
   `do ${LIMITS.max} zł: ${count(LIMITS.max)}, błędy: ${errors.length}`);
+console.log(`Spadki cen: ${drops.length}`);
 errors.forEach((e) => console.error(e));
 if (errors.length) process.exitCode = 1;
