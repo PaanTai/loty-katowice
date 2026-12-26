@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#100e0a">
-<title>Loty z Katowic: Bari i Sardynia</title>
+<title>Loty z Katowic do Włoch</title>
 <style>
   :root {
     color-scheme: dark;
@@ -62,7 +62,7 @@
 </head>
 <body>
 <main>
-  <h1>Loty z Katowic do Bari i na Sardynię</h1>
+  <h1>Loty z Katowic: Sardynia, Neapol i Bari</h1>
   <p class="muted" id="status">Wczytuję ceny…</p>
   <p id="warning" role="alert" hidden></p>
 
@@ -161,7 +161,7 @@ function render() {
 
   $('trips').replaceChildren(...D.trips.map((t) => {
     const box = el('div', null, 'scroll trip');
-    const out = flights.find((f) => f.to === t.to && f.departure.startsWith(t.out));
+    const out = [...flights, ...D.tripFlights].find((f) => f.to === t.to && f.departure.startsWith(t.out));
     box.append(el('h3', t.name));
     const outLine = el('p', 'Wylot ');
     outLine.append(el('span', fmtDate(t.out + 'T12:00'), 'pick'), out
@@ -181,8 +181,18 @@ function render() {
         if (out) book.append(bookingLink(out, D, back));
         tr.append(el('td', `${time(back.departure)}–${time(back.arrival)}`), el('td', zl(back.price)), changeCell(back), total, book);
       } else {
-        const none = el('td', 'brak lotu w sprzedaży', 'muted');
+        const none = el('td', 'brak lotu Ryanair', 'muted');
         none.colSpan = 5;
+        const w = t.wizz;
+        if (w?.day === day) {
+          const a = el('a', 'Sprawdź w Wizz Air');
+          a.href = 'https://wizzair.com/pl-pl';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          none.className = '';
+          none.textContent = `${w.time} Wizz Air, ${zl(w.price)} (cena z ${new Date(w.checked + 'T12:00').toLocaleDateString('pl-PL')}, nieodświeżana) `;
+          none.append(a);
+        }
         tr.append(none);
       }
       tbody.append(tr);

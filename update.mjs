@@ -15,6 +15,9 @@ const LIMITS = { ideal: 120, max: 160 };
 // Zaplanowane wyjazdy: dzień wylotu i zakres dni powrotu. Tu zmienisz terminy.
 const TRIPS = [
   { name: 'Sardynia', to: 'AHO', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
+  // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
+  { name: 'Neapol', to: 'NAP', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
+    wizz: { day: '2027-04-23', time: '15:15', price: 419, checked: '2026-12-26' } },
   { name: 'Bari', to: 'BRI', out: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
@@ -128,6 +131,12 @@ for (const key of returnMonths) {
   const [from, month] = key.split('|');
   returns.push(...await fetchMonth(from, ORIGIN, month, previous?.returns ?? []));
 }
+// Wyloty na trasach, których nie ma na głównej liście (np. Neapol).
+const tripFlights = [];
+for (const t of trips.filter((t) => !routes.includes(t.to))) {
+  tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
+}
+
 const now = new Date().toISOString();
 const result = {
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
@@ -138,6 +147,7 @@ const result = {
   months,
   trips,
   returns,
+  tripFlights,
   routes: routes.map((code) => ({ code, ...DESTINATIONS[code] })),
   flights: flights.sort((a, b) => a.price - b.price || a.departure.localeCompare(b.departure)),
 };
