@@ -3,34 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#100e0a">
 <title>Loty z Katowic: Bari i Sardynia</title>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: light-dark(#f3f7f8, #0f1b20);
-    --panel: light-dark(#ffffff, #172830);
-    --ink: light-dark(#12303b, #e4eff2);
-    --muted: light-dark(#54707a, #9bb3bb);
-    --line: light-dark(#d5e1e4, #29404a);
-    --sea: light-dark(#0b6e80, #5cc4d6);
-    --good: light-dark(#0f6b3f, #7fdca8);
-    --good-bg: light-dark(#d8f1e3, #173d2b);
-    --ok: light-dark(#805300, #f1c670);
-    --ok-bg: light-dark(#fdeec9, #40310f);
-    --bad: light-dark(#a3301f, #ffa593);
+    color-scheme: dark;
+    --bg: #100e0a;
+    --panel: #1b1812;
+    --ink: #f4eddc;
+    --muted: #b3a78e;
+    --line: #3a3222;
+    --gold: #e3b953;
+    --gold-soft: #33290f;
+    --good: #86d9a5;
+    --bad: #ff9f8a;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.5 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   main { max-width: 980px; margin: 0 auto; padding: 36px 16px 64px; }
   h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.15; margin: 0 0 6px; text-wrap: balance; }
+  h1, h2, h3 { color: var(--gold); }
   h2 { font-size: 1.15rem; margin: 36px 0 12px; }
   p { margin: 0; }
   .muted { color: var(--muted); }
   #warning { color: var(--bad); margin-top: 6px; }
   #best { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .card strong { display: block; font-size: 2rem; line-height: 1.2; }
+  .card strong { color: var(--gold); display: block; font-size: 2rem; line-height: 1.2; }
   .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   table { border-collapse: collapse; width: 100%; }
   th, td { padding: 10px 14px; text-align: left; white-space: nowrap; }
@@ -39,18 +39,19 @@
   #months td, #months thead th:not(:first-child) { text-align: center; padding-inline: 8px; }
   #months tbody th { color: var(--ink); font-size: 1rem; }
   .price { display: inline-block; padding: 2px 9px; border-radius: 6px; font-weight: 600; }
-  .ideal { background: var(--good-bg); color: var(--good); }
-  .ok { background: var(--ok-bg); color: var(--ok); }
+  .ideal { background: var(--gold); color: #1a1406; }
+  .ok { background: var(--gold-soft); color: var(--gold); }
   .drop { color: var(--good); } .rise { color: var(--bad); }
   .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 12px; }
   label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
   select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
     border-radius: 7px; padding: 6px 10px; }
-  a { color: var(--sea); font-weight: 600; }
-  :focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
+  a { color: var(--gold); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .trip { margin-top: 12px; }
   .trip p { padding: 14px 14px 10px; }
-  .trip tr.planned { background: light-dark(#e6f3f6, #1d3640); }
+  .trip tr.planned { background: var(--gold-soft); }
+  .trip td strong { color: var(--gold); }
   h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
   #empty { padding: 24px 18px; }
   footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
