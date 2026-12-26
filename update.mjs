@@ -171,7 +171,9 @@ const currencies = [...new Set(TRIPS.map((t) => t.currency))].filter((c) => c !=
 if (!rates || currencies.some((c) => !rates.sell[c]) || Date.now() - new Date(rates.at) > RATES_EVERY_HOURS * 3600e3) try {
   const res = await fetch(RATES_URL, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const rows = new TextDecoder('windows-1250').decode(await res.arrayBuffer()).split(/\r?\n/).map((l) => l.split(';'));
+  const table = new TextDecoder('windows-1250').decode(await res.arrayBuffer());
+  if (!table.startsWith('Kraj;Waluta')) throw new Error(`zamiast tabeli: ${res.headers.get('content-type')} ${table.slice(0, 120).replace(/\s+/g, ' ')}`);
+  const rows = table.split(/\r?\n/).map((l) => l.split(';'));
   const sell = {};
   for (const c of currencies) {
     const [amount] = rows.find((r) => r[1]?.split(' ')[1] === c)?.[1].split(' ') ?? [];
