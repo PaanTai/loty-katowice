@@ -708,8 +708,8 @@ function renderGuide() {
     const digits = list[0] < 20 ? 2 : 0;
     return show(list, currency === 'EUR' ? '€' : currency, 0) + (sell ? ` (ok. ${show(list.map((n) => n * sell), 'zł', digits)})` : '');
   });
-  $('g-rate').textContent = sell ? `Kwoty w walucie kraju i w złotych. Kurs sprzedaży ING Banku Śląskiego: 1 ${currency} = ${sell.toLocaleString('pl-PL', { minimumFractionDigits: 4 })} zł, pobrany ${stamp(Date.parse(D.rates.at))}.`
-    : 'Kursu ING nie udało się pobrać, więc kwoty są tylko w walucie kraju.';
+  $('g-rate').textContent = sell ? `Kwoty w walucie kraju i w złotych. Kurs sprzedaży ING Banku Śląskiego: 1 ${currency} = ${sell.toLocaleString('pl-PL', { minimumFractionDigits: 4 })} zł, stan z ${new Date(D.rates.day + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}, nieodświeżany.`
+    : 'Brak kursu tej waluty, więc kwoty są tylko w walucie kraju.';
   const rule = ([title, pl, there, src]) => {
     const card = el('div', null, 'card rule'), dl = el('dl');
     dl.append(el('dt', 'W Polsce'), el('dd', pl), el('dt', 'We Włoszech'), el('dd', money(there)));

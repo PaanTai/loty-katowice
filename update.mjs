@@ -34,9 +34,9 @@ const TARGET_PRICE = 120;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
-// Bezgotówkowa tabela kursów ING Banku Śląskiego. Zmienia się najwyżej kilka razy dziennie.
-const RATES_URL = 'https://www.ing.pl/_api/ds/ingrwd-lds/exchange-rates?tableCategory=bezgotowkowa';
-const RATES_EVERY_HOURS = 6;
+// Kurs sprzedaży z bezgotówkowej tabeli ING Banku Śląskiego (https://www.ing.pl/kursy-walut), wpisany ręcznie:
+// bank odrzuca zapytania z serwera GitHuba. Po zmianie kursu zmień też datę.
+const RATES = { day: '2026-12-27', sell: { EUR: 4.5863 } };
 
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
@@ -163,27 +163,6 @@ for (const key of returnMonths) {
 const tripFlights = [];
 for (const t of trips.filter((t) => !routes.includes(t.to))) {
   tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
-}
-
-// Kursy walut krajów docelowych. Gdy ING nie odpowie, zostaje poprzedni kurs ze swoją datą.
-let rates = previous?.rates ?? null;
-const currencies = [...new Set(TRIPS.map((t) => t.currency))].filter((c) => c !== 'PLN');
-if (!rates || currencies.some((c) => !rates.sell[c]) || Date.now() - new Date(rates.at) > RATES_EVERY_HOURS * 3600e3) try {
-  const res = await fetch(RATES_URL, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const table = new TextDecoder('windows-1250').decode(await res.arrayBuffer());
-  if (!table.startsWith('Kraj;Waluta')) throw new Error(`zamiast tabeli: ${res.headers.get('content-type')} ${table.slice(0, 120).replace(/\s+/g, ' ')}`);
-  const rows = table.split(/\r?\n/).map((l) => l.split(';'));
-  const sell = {};
-  for (const c of currencies) {
-    const [amount] = rows.find((r) => r[1]?.split(' ')[1] === c)?.[1].split(' ') ?? [];
-    const value = Number(rows.find((r) => r[1]?.split(' ')[1] === c)?.[3]?.replace(',', '.')) / Number(amount);
-    if (!(value > 0)) throw new Error(`brak kursu ${c}`);
-    sell[c] = value;
-  }
-  rates = { at: new Date().toISOString(), sell };
-} catch (err) {
-  console.warn(`Kurs ING: ${err.message}`);
 }
 
 // Kupione wyjazdy. Przycisk na stronie wysyła na prywatny kanał ntfy wiadomość z kodem, a tu ją odczytujemy.
@@ -320,7 +299,7 @@ const result = {
   refs,
   targets,
   target: TARGET_PRICE,
-  rates,
+  rates: RATES,
   bought,
   commandIds: commandIds ?? previous?.commandIds ?? [],
   history,
