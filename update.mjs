@@ -34,9 +34,8 @@ const TARGET_PRICE = 120;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
-// Kurs sprzedaży z bezgotówkowej tabeli ING Banku Śląskiego (https://www.ing.pl/kursy-walut), wpisany ręcznie:
-// bank odrzuca zapytania z serwera GitHuba. Po zmianie kursu zmień też datę.
-const RATES = { day: '2026-12-27', sell: { EUR: 4.5863 } };
+// Kurs średni NBP (tabela A) do kwot w poradniku. NBP ogłasza go raz w dni robocze.
+const RATES_EVERY_HOURS = 6;
 
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
@@ -163,6 +162,25 @@ for (const key of returnMonths) {
 const tripFlights = [];
 for (const t of trips.filter((t) => !routes.includes(t.to))) {
   tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
+}
+
+// Kursy walut krajów docelowych. Gdy NBP nie odpowie, zostaje poprzedni kurs ze swoją datą.
+let rates = previous?.rates?.mid ? previous.rates : null;
+const currencies = [...new Set(TRIPS.map((t) => t.currency))].filter((c) => c !== 'PLN');
+if (!rates || currencies.some((c) => !rates.mid[c]) || Date.now() - new Date(rates.at) > RATES_EVERY_HOURS * 3600e3) try {
+  const mid = {};
+  let day;
+  for (const c of currencies) {
+    const res = await fetch(`https://api.nbp.pl/api/exchangerates/rates/a/${c.toLowerCase()}/?format=json`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const [rate] = (await res.json()).rates;
+    if (!(rate.mid > 0)) throw new Error(`brak kursu ${c}`);
+    mid[c] = rate.mid;
+    day = rate.effectiveDate;
+  }
+  rates = { at: new Date().toISOString(), day, mid };
+} catch (err) {
+  console.warn(`Kurs NBP: ${err.message}`);
 }
 
 // Kupione wyjazdy. Przycisk na stronie wysyła na prywatny kanał ntfy wiadomość z kodem, a tu ją odczytujemy.
@@ -299,7 +317,7 @@ const result = {
   refs,
   targets,
   target: TARGET_PRICE,
-  rates: RATES,
+  rates,
   bought,
   commandIds: commandIds ?? previous?.commandIds ?? [],
   history,
