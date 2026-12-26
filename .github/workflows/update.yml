@@ -2,8 +2,8 @@ name: Aktualizacja cen lotów
 
 on:
   schedule:
-    # Nie o pełnej godzinie, bo wtedy GitHub najczęściej opóźnia zadania.
-    - cron: '2-59/5 * * * *'
+    # Tylko zabezpieczenie: wznawia pracę, gdyby odliczanie z timer.yml się przerwało.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       test_alert:
@@ -71,3 +71,16 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # Zaplanuj następną aktualizację, także gdy ta się nie udała.
+  next:
+    needs: [update, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run timer.yml --repo "$GITHUB_REPOSITORY" --ref main

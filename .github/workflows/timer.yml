@@ -1,0 +1,27 @@
+name: Odliczanie do następnej aktualizacji
+
+# Uruchamiane przez update.yml po każdej aktualizacji. Środowisko "timer" ma ustawione
+# opóźnienie (wait timer), więc czekanie nie zajmuje serwera.
+on:
+  workflow_dispatch:
+
+# Zawsze trwa najwyżej jedno odliczanie: nowe zastępuje poprzednie.
+concurrency:
+  group: timer
+  cancel-in-progress: true
+
+jobs:
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: timer
+    permissions:
+      actions: write
+    steps:
+      - name: Uruchom następną aktualizację
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Po dniu ostatniego wylotu odliczanie samo się kończy.
+        run: |
+          if [[ "$(date +%F)" > "2027-07-26" ]]; then echo 'Koniec obserwowania lotów.'; exit 0; fi
+          gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
