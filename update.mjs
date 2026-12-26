@@ -2,6 +2,9 @@
 // Uruchomienie: node update.mjs
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 
+// Godziny lotów są w czasie lokalnym, a serwer GitHuba działa w UTC. Polska i Włochy mają ten sam czas.
+process.env.TZ = 'Europe/Warsaw';
+
 const ORIGIN = 'KTW';
 const DESTINATIONS = {
   BRI: { name: 'Bari', region: 'bari' },
@@ -12,13 +15,14 @@ const DESTINATIONS = {
 const MONTHS_AHEAD = 12;
 const LIMITS = { ideal: 120, max: 160 };
 
+// currency: waluta kraju docelowego, do kwot w poradniku.
 // Zaplanowane wyjazdy: dzień wylotu (out, a przy zakresie też outTo) i zakres dni powrotu. Tu zmienisz terminy.
 const TRIPS = [
-  { name: 'Sardynia', to: 'AHO', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
+  { name: 'Sardynia', to: 'AHO', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
   // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
-  { name: 'Neapol', to: 'NAP', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
+  { name: 'Neapol', to: 'NAP', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
     wizz: { day: '2027-04-23', time: '15:15', price: 419, checked: '2026-12-26' } },
-  { name: 'Bari', to: 'BRI', out: '2027-07-24', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
+  { name: 'Bari', to: 'BRI', currency: 'EUR', out: '2027-07-24', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
 // Liczba dorosłych: do sum na stronie i do linków. Ryanair podaje skryptowi tylko cenę za 1 osobę.
@@ -30,11 +34,16 @@ const TARGET_PRICE = 120;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
+// Bezgotówkowa tabela kursów ING Banku Śląskiego. Zmienia się najwyżej kilka razy dziennie.
+const RATES_URL = 'https://www.ing.pl/_api/ds/ingrwd-lds/exchange-rates?tableCategory=bezgotowkowa';
+const RATES_EVERY_HOURS = 6;
+
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
 const PAGE_FILE = new URL('./index.html', import.meta.url);
 const ALERT_FILE = new URL('./alert.txt', import.meta.url);
 const TARGET_FILE = new URL('./alert-target.txt', import.meta.url);
+const REMINDER_FILE = new URL('./alert-reminder.txt', import.meta.url);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -156,6 +165,79 @@ for (const t of trips.filter((t) => !routes.includes(t.to))) {
   tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
 }
 
+// Kursy walut krajów docelowych. Gdy ING nie odpowie, zostaje poprzedni kurs ze swoją datą.
+let rates = previous?.rates ?? null;
+const currencies = [...new Set(TRIPS.map((t) => t.currency))].filter((c) => c !== 'PLN');
+if (!rates || currencies.some((c) => !rates.sell[c]) || Date.now() - new Date(rates.at) > RATES_EVERY_HOURS * 3600e3) try {
+  const res = await fetch(RATES_URL, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const rows = new TextDecoder('windows-1250').decode(await res.arrayBuffer()).split(/\r?\n/).map((l) => l.split(';'));
+  const sell = {};
+  for (const c of currencies) {
+    const [amount] = rows.find((r) => r[1]?.split(' ')[1] === c)?.[1].split(' ') ?? [];
+    const value = Number(rows.find((r) => r[1]?.split(' ')[1] === c)?.[3]?.replace(',', '.')) / Number(amount);
+    if (!(value > 0)) throw new Error(`brak kursu ${c}`);
+    sell[c] = value;
+  }
+  rates = { at: new Date().toISOString(), sell };
+} catch (err) {
+  console.warn(`Kurs ING: ${err.message}`);
+}
+
+// Kupione wyjazdy. Przycisk na stronie wysyła na prywatny kanał ntfy wiadomość z kodem, a tu ją odczytujemy.
+const bought = { ...previous?.bought };
+let commandIds;
+const legOf = (f) => ({ departure: f.departure, arrival: f.arrival, price: f.price });
+if (process.env.NTFY_TOPIC) try {
+  const res = await fetch(`https://ntfy.sh/${process.env.NTFY_TOPIC}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const messages = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((m) => m.event === 'message' && m.time * 1000 > Date.now() - 12 * 3600e3);
+  const done = new Set(previous?.commandIds ?? []);
+  for (const m of messages.filter((m) => !done.has(m.id))) {
+    const [, verb, to, outDay, backDay] =
+      m.message?.match(/\[(KUPIONE|COFNIJ) ([A-Z]{3}) (\d{4}-\d\d-\d\d) (\d{4}-\d\d-\d\d)\]/) ?? [];
+    if (!verb) continue;
+    done.add(m.id);
+    if (verb === 'COFNIJ') { delete bought[to]; continue; }
+    const trip = trips.find((t) => t.to === to && outDay >= t.out && outDay <= t.outTo && t.days.includes(backDay));
+    const out = [...flights, ...tripFlights].find((f) => f.to === to && f.departure.startsWith(outDay));
+    const back = returns.find((f) => f.from === to && f.departure.startsWith(backDay));
+    if (trip && out && back) bought[to] = { name: trip.name, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
+  }
+  commandIds = [...done].slice(-100);
+} catch (err) {
+  // Bez treści błędu z adresem, bo nazwa kanału jest tajna.
+  console.warn(`Kanał ntfy: nie udało się odczytać (${err.name})`);
+}
+
+// Przypomnienia o odprawie. Każde wychodzi raz, a spóźnione tylko wtedy, gdy nadal ma sens.
+const HOUR = 3600e3;
+const reminders = [];
+const fmtLeg = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)} o ${d.slice(11, 16)}`;
+for (const b of Object.values(bought)) {
+  for (const [kind, label] of [['out', 'Wylot'], ['back', 'Powrót']]) {
+    // Gdy przewoźnik zmieni godzinę, a lot jest jeszcze w sprzedaży, bierzemy nową.
+    const code = Object.keys(bought).find((k) => bought[k] === b);
+    const live = (kind === 'out' ? [...flights, ...tripFlights] : returns)
+      .find((f) => (kind === 'out' ? f.to : f.from) === code && f.departure.slice(0, 10) === b[kind].departure.slice(0, 10));
+    if (live) Object.assign(b[kind], { departure: live.departure, arrival: live.arrival });
+    const left = new Date(b[kind].departure) - Date.now();
+    const head = `${b.name}. ${label} ${fmtLeg(b[kind].departure)}.`;
+    const steps = [
+      ['week', 168, 48, `${head} Został tydzień. Sprawdź dowody lub paszporty wszystkich osób, kartę EKUZ, noclegi i zasady w zakładce Poradnik.`],
+      ['open', 24, 12, `${head} Odprawa online jest już otwarta. Zrób ją teraz dla wszystkich osób w aplikacji Ryanair i sprawdź, czy każda karta pokładowa się otwiera.`],
+      ['last', 12, 2, `${head} Odprawa online zamyka się 2 godziny przed odlotem. Jeśli wszyscy mają już karty pokładowe, nic nie musisz robić.`],
+    ].filter(([id]) => kind === 'out' || id !== 'week');
+    for (const [id, from, to, text] of steps) {
+      if (left <= from * HOUR && left > to * HOUR && !b.sent.includes(`${kind}-${id}`)) {
+        reminders.push(text);
+        b.sent = [...b.sent, `${kind}-${id}`];
+      }
+    }
+  }
+}
+
 // Spadki ceny za osobę dla każdej pary wybranych dni. Cena odniesienia rośnie razem z ceną,
 // a maleje dopiero po wysłaniu powiadomienia, więc kilka małych spadków też się zsumuje.
 const now = new Date().toISOString();
@@ -186,7 +268,7 @@ for (const t of trips) {
     if (mine && !errors.length && !seen.has(key) && log.at(-1)[1] != null) history[key] = [...log, [now, null]];
   }
   for (const f of [...outs, ...backs]) {
-    if (f.price > TARGET_PRICE) continue;
+    if (f.price > TARGET_PRICE || bought[t.to]) continue;
     const key = `${f.from ?? ORIGIN}-${f.to}|${f.departure.slice(0, 10)}`;
     targets[key] = true;
     if (!previous?.targets?.[key]) {
@@ -199,7 +281,9 @@ for (const t of trips) {
       const key = `${t.to}|${out.departure.slice(0, 10)}|${back.departure.slice(0, 10)}`;
       const total = Math.round((out.price + back.price) * 100) / 100;
       const ref = refs[key];
-      if (ref != null && total <= ref - MIN_DROP) {
+      if (bought[t.to]) {
+        refs[key] = total;
+      } else if (ref != null && total <= ref - MIN_DROP) {
         drops.push(`${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę ` +
           `(było ${zl(ref)}, taniej o ${zl(ref - total)}). Dla ${PEOPLE} osób: ${zl(total * PEOPLE)}.`);
         refs[key] = total;
@@ -211,6 +295,8 @@ for (const t of trips) {
 }
 await rm(ALERT_FILE, { force: true });
 await rm(TARGET_FILE, { force: true });
+await rm(REMINDER_FILE, { force: true });
+if (reminders.length) await writeFile(REMINDER_FILE, reminders.join('\n\n'));
 if (hits.length) await writeFile(TARGET_FILE, hits.join('\n\n'));
 if (drops.length) {
   await writeFile(ALERT_FILE, drops.join('\n\n'));
@@ -232,6 +318,9 @@ const result = {
   refs,
   targets,
   target: TARGET_PRICE,
+  rates,
+  bought,
+  commandIds: commandIds ?? previous?.commandIds ?? [],
   history,
   routes: routes.map((code) => ({ code, ...DESTINATIONS[code] })),
   flights: flights.sort((a, b) => a.price - b.price || a.departure.localeCompare(b.departure)),
@@ -251,6 +340,6 @@ await save(DATA_FILE, json);
 const count = (limit) => flights.filter((f) => f.price <= limit).length;
 console.log(`${full ? 'Pełne pobranie' : 'Tylko wyjazdy'}. Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
   `do ${LIMITS.max} zł: ${count(LIMITS.max)}, błędy: ${errors.length}`);
-console.log(`Spadki cen: ${drops.length}, cena docelowa: ${hits.length}`);
+console.log(`Spadki cen: ${drops.length}, cena docelowa: ${hits.length}, przypomnienia: ${reminders.length}, kupione: ${Object.keys(bought).length}`);
 errors.forEach((e) => console.error(e));
 if (errors.length) process.exitCode = 1;

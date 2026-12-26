@@ -21,7 +21,7 @@ jobs:
       - name: Uruchom następną aktualizację
         env:
           GH_TOKEN: ${{ github.token }}
-        # Po dniu ostatniego wylotu odliczanie samo się kończy.
+        # Po dniu ostatniego powrotu odliczanie samo się kończy.
         run: |
-          if [[ "$(date +%F)" > "2027-07-26" ]]; then echo 'Koniec obserwowania lotów.'; exit 0; fi
+          if [[ "$(date +%F)" > "2027-08-02" ]]; then echo 'Koniec obserwowania lotów.'; exit 0; fi
           gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
