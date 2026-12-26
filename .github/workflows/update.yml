@@ -30,7 +30,7 @@ jobs:
           git diff --cached --quiet || git commit -m 'Aktualizacja cen'
           git push
       - name: Przygotuj stronę
-        run: mkdir site && cp index.html data.json site/
+        run: mkdir site && cp index.html data.json manifest.webmanifest icon-*.png site/
       - uses: actions/upload-pages-artifact@v3
         if: vars.PUBLISH == 'true'
         with:

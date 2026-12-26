@@ -2,7 +2,11 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Loty">
 <meta name="theme-color" content="#100e0a">
 <title>Loty z Katowic do Włoch</title>
 <style>
@@ -62,6 +66,58 @@
   h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
   #empty { padding: 24px 18px; }
   footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  button, select, a { touch-action: manipulation; }
+
+  /* Telefony: wiersze tabel układają się w karty, więc nic nie trzeba przesuwać w bok. */
+  @media (max-width: 680px) {
+    main { padding: calc(20px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+      calc(40px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+    h2 { margin-top: 30px; }
+    #refresh { width: 100%; min-height: 48px; margin: 0; }
+    #refresh-info { display: block; margin-top: 6px; }
+
+    .trip thead, #flights thead { display: none; }
+    .trip table, #flights:not([hidden]), .trip tbody, #flights tbody { display: block; }
+    .trip tr, #flights tr { display: grid; gap: 4px 10px; padding: 12px 14px; align-items: baseline; }
+    .trip td, #flights td { padding: 0; white-space: normal; }
+
+    .trip tr { grid-template-columns: 1fr auto; }
+    .trip td:nth-child(5) { grid-area: 1 / 2; font-size: 1.15rem; text-align: right; }
+    .trip td:nth-child(5)::before { content: "razem "; font-size: 1rem; color: var(--muted); }
+    .trip td:nth-child(2) { grid-area: 2 / 1; }
+    .trip td:nth-child(3) { grid-area: 2 / 2; color: var(--muted); text-align: right; }
+    .trip td:nth-child(3)::before { content: "powrót "; }
+    .trip td:nth-child(4) { grid-area: 3 / 1 / auto / -1; }
+    .trip td:nth-child(6) { grid-area: 4 / 1 / auto / -1; }
+    .trip td[colspan].muted { grid-area: 1 / 2; font-size: .9rem; }
+    .trip td[colspan]:not(.muted) { grid-area: 2 / 1 / auto / -1; }
+    .trip td a { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px;
+      border: 1px solid var(--gold); border-radius: 8px; text-decoration: none; }
+
+    #flights tr { grid-template-columns: auto 1fr auto; }
+    #flights td:nth-child(1) { grid-area: 1 / 1 / auto / 3; }
+    #flights td:nth-child(4) { grid-area: 1 / 3; text-align: right; }
+    #flights td:nth-child(2) { grid-area: 2 / 1; }
+    #flights td:nth-child(3) { grid-area: 2 / 2; color: var(--muted); }
+    #flights td:nth-child(6) { grid-area: 2 / 3; }
+    #flights td:nth-child(6) a { display: inline-flex; align-items: center; min-height: 44px; }
+    #flights td:nth-child(5) { grid-area: 3 / 1 / auto / -1; }
+    .trip td:nth-child(4).muted, #flights td:nth-child(5).muted { display: none; }
+
+    /* Miesiące jako wiersze, kierunki jako kolumny. */
+    #months, #months thead, #months tbody { display: flex; }
+    #months tbody { flex: 1; }
+    #months tr { display: flex; flex-direction: column; flex: 1; border: 0; }
+    #months th, #months td { display: flex; align-items: center; justify-content: center; height: 44px; padding: 0 14px;
+      border-top: 1px solid var(--line); }
+    #months thead th, #months thead th:not(:first-child) { justify-content: flex-start; font-size: .95rem; padding-inline: 14px; }
+    #months th:first-child { border-top: 0; }
+
+    .controls { display: grid; gap: 10px; }
+    label { display: grid; grid-template-columns: 90px 1fr; }
+    select { width: 100%; min-height: 46px; }
+  }
 </style>
 </head>
 <body>
