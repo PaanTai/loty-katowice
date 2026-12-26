@@ -29,6 +29,10 @@
   p { margin: 0; }
   .muted { color: var(--muted); }
   #warning { color: var(--bad); margin-top: 6px; }
+  #refresh-row { margin-top: 14px; }
+  button { font: inherit; font-weight: 600; color: #1a1406; background: var(--gold); border: 0; border-radius: 7px;
+    padding: 9px 18px; margin-right: 8px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
   #best { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .card strong { color: var(--gold); display: block; font-size: 2rem; line-height: 1.2; }
@@ -65,6 +69,7 @@
   <h1>Loty z Katowic: Sardynia, Neapol i Bari</h1>
   <p class="muted" id="status">Wczytuję ceny…</p>
   <p id="warning" role="alert" hidden></p>
+  <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <span class="muted" id="refresh-info" role="status"></span></p>
 
   <h2>Twoje wyjazdy</h2>
   <p class="muted">Na zielono: wybrane dni wylotu i powrotu. Pozostałe to dni obok.</p>
@@ -267,8 +272,35 @@ for (const id of FILTERS) {
   });
 }
 render();
-// Otwarta strona sama wczytuje nowe ceny co 5 minut.
-setTimeout(() => location.reload(), 5 * 60e3);
+// GitHub Pages pozwala przeglądarce trzymać stronę do 10 minut, dlatego ceny są pobierane
+// osobno, z pominięciem pamięci podręcznej: po otwarciu, po powrocie do karty i co minutę.
+async function refresh() {
+  const res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  if (window.FLIGHTS && data.attemptedAt <= window.FLIGHTS.attemptedAt) return false;
+  window.FLIGHTS = data;
+  render();
+  return true;
+}
+if (location.protocol.startsWith('http')) {
+  const quiet = () => refresh().catch(() => {});
+  quiet();
+  setInterval(quiet, 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) quiet(); });
+  $('refresh').addEventListener('click', async () => {
+    $('refresh').disabled = true;
+    $('refresh-info').textContent = 'Sprawdzam…';
+    try {
+      $('refresh-info').textContent = await refresh() ? 'Wczytano nowe ceny.' : 'Masz już najnowsze zapisane ceny.';
+    } catch {
+      $('refresh-info').textContent = 'Nie udało się pobrać cen. Sprawdź internet.';
+    }
+    $('refresh').disabled = false;
+  });
+} else {
+  $('refresh-row').hidden = true;
+}
 </script>
 </body>
 </html>
