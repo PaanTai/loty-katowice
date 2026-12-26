@@ -22,7 +22,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Zawsze najnowsze dane, także gdy uruchomienie czekało w kolejce na poprzednie.
       - uses: actions/checkout@v4
+        with:
+          ref: main
       # Przy częściowym błędzie skrypt zostawia poprzednie ceny, a strona pokazuje ostrzeżenie.
       - name: Pobierz ceny
         continue-on-error: true
