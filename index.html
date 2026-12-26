@@ -16,6 +16,7 @@
     --gold: #e3b953;
     --gold-soft: #33290f;
     --good: #86d9a5;
+    --good-soft: #17351f;
     --bad: #ff9f8a;
   }
   * { box-sizing: border-box; }
@@ -50,7 +51,9 @@
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .trip { margin-top: 12px; }
   .trip p { padding: 14px 14px 10px; }
-  .trip tr.planned { background: var(--gold-soft); }
+  .trip tr.planned { background: var(--good-soft); }
+  .planned td:first-child { color: var(--good); font-weight: 600; }
+  .pick { background: var(--good-soft); color: var(--good); font-weight: 600; padding: 2px 8px; border-radius: 6px; }
   .trip td strong { color: var(--gold); }
   h3 { margin: 0; padding: 14px 14px 0; font-size: 1.05rem; }
   #empty { padding: 24px 18px; }
@@ -64,7 +67,7 @@
   <p id="warning" role="alert" hidden></p>
 
   <h2>Twoje wyjazdy</h2>
-  <p class="muted">Podświetlone są wybrane dni powrotu, pozostałe to dni obok.</p>
+  <p class="muted">Na zielono: wybrane dni wylotu i powrotu. Pozostałe to dni obok.</p>
   <section id="trips" aria-label="Twoje wyjazdy"></section>
 
   <h2>Najtańsze loty w jedną stronę</h2>
@@ -160,9 +163,11 @@ function render() {
     const box = el('div', null, 'scroll trip');
     const out = flights.find((f) => f.to === t.to && f.departure.startsWith(t.out));
     box.append(el('h3', t.name));
-    box.append(el('p', out
-      ? `Wylot ${fmtDate(out.departure)}, ${time(out.departure)}–${time(out.arrival)}: ${zl(out.price)}`
-      : `Wylot ${fmtDate(t.out + 'T12:00')}: brak lotu w sprzedaży`));
+    const outLine = el('p', 'Wylot ');
+    outLine.append(el('span', fmtDate(t.out + 'T12:00'), 'pick'), out
+      ? ` ${time(out.departure)}–${time(out.arrival)}, ${zl(out.price)}`
+      : ' brak lotu w sprzedaży');
+    box.append(outLine);
     const table = el('table'), thead = el('thead'), tbody = el('tbody'), hr = el('tr');
     hr.append(...['Powrót', 'Godziny', 'Cena powrotu', 'Zmiana ceny', 'Razem za osobę', 'Rezerwacja'].map((x) => el('th', x)));
     thead.append(hr);
@@ -231,7 +236,7 @@ function render() {
       : 'Teraz nie ma lotów w sprzedaży na tym kierunku.';
   }
   $('flights').tBodies[0].replaceChildren(...rows.map((f) => {
-    const tr = el('tr');
+    const tr = el('tr', null, D.trips.some((t) => t.to === f.to && f.departure.startsWith(t.out)) ? 'planned' : '');
     const price = el('td'); price.append(el('span', zl(f.price), priceClass(f.price, L)));
     const book = el('td'); book.append(bookingLink(f, D));
     tr.append(el('td', fmtDate(f.departure)), el('td', names[f.to].name),
