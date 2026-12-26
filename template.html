@@ -74,6 +74,19 @@
   .outs span { color: var(--muted); padding: 4px 13px; }
   #empty { padding: 24px 18px; }
   footer { margin-top: 24px; font-size: .9rem; max-width: 70ch; }
+  #journal-tab { color: var(--gold); background: transparent; border: 1px solid var(--gold); }
+  #journal-tab[aria-pressed="true"] { background: var(--gold-soft); }
+  #chart-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+  #chart { display: block; width: 100%; height: 220px; touch-action: pan-y; }
+  #chart text { fill: var(--muted); font-size: 12px; }
+  #chart .grid { stroke: var(--line); }
+  #chart .target { stroke: var(--muted); stroke-dasharray: 4 4; }
+  #chart .line { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; }
+  #chart .dot { fill: var(--gold); stroke: var(--panel); stroke-width: 2; }
+  #chart .cross { stroke: var(--muted); }
+  #readout { min-height: 1.5em; font-weight: 600; }
+  #log small { display: block; color: var(--muted); }
+  #log-empty { padding: 16px 14px; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   button, select, a { touch-action: manipulation; }
 
@@ -82,8 +95,11 @@
     main { padding: calc(20px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
       calc(40px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
     h2 { margin-top: 30px; }
-    #refresh { width: 100%; min-height: 48px; margin: 0; }
-    #refresh-info { display: block; margin-top: 6px; }
+    #refresh-row { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+    #refresh-row button { flex: 1; min-height: 48px; margin: 0; }
+    #refresh-info { flex-basis: 100%; }
+    #refresh-info:empty { display: none; }
+    #log th, #log td { padding: 10px 8px; white-space: normal; }
 
     .trip thead, #flights thead { display: none; }
     .trip table, #flights:not([hidden]), .trip tbody, #flights tbody { display: block; }
@@ -133,8 +149,34 @@
   <h1>Loty z Katowic: Sardynia, Neapol i Bari</h1>
   <p class="muted" id="status">Wczytuję ceny…</p>
   <p id="warning" role="alert" hidden></p>
-  <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <span class="muted" id="refresh-info" role="status"></span></p>
+  <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <button id="journal-tab" type="button" aria-pressed="false">Dziennik</button> <span class="muted" id="refresh-info" role="status"></span></p>
 
+  <section id="journal" aria-label="Dziennik cen" hidden>
+    <h2>Dziennik cen</h2>
+    <div class="controls">
+      <label>Lot <select id="j-leg"></select></label>
+      <label>Pokaż
+        <select id="j-step">
+          <option value="minute">godziny i minuty</option>
+          <option value="day">dni</option>
+          <option value="month">miesiące</option>
+        </select></label>
+      <label>Okres
+        <select id="j-range">
+          <option value="1">ostatnie 24 godziny</option>
+          <option value="7">ostatnie 7 dni</option>
+          <option value="30">ostatnie 30 dni</option>
+          <option value="0" selected>od początku</option>
+        </select></label>
+    </div>
+    <div id="chart-box">
+      <p id="readout" aria-live="polite"></p>
+      <svg id="chart" role="img" tabindex="0"></svg>
+    </div>
+    <div class="scroll"><table id="log"><thead></thead><tbody></tbody></table><p id="log-empty" hidden></p></div>
+  </section>
+
+  <div id="flights-view">
   <h2>Twoje wyjazdy</h2>
   <p class="muted">Suma w obie strony dla <span id="people">wszystkich</span>, ceny pojedynczych lotów za osobę. Na zielono: wybrane dni wylotu i powrotu.</p>
   <section id="trips" aria-label="Twoje wyjazdy"></section>
@@ -171,6 +213,8 @@
       <tbody></tbody>
     </table>
     <p id="empty" hidden></p>
+  </div>
+
   </div>
 
   <footer class="muted">Ceny pojedynczych lotów Ryanair są za 1 dorosłego, z małym bagażem podręcznym. Sumy wyjazdów to cena za osobę razy liczba osób.
@@ -353,6 +397,169 @@ function render() {
   }));
 }
 
+// Dziennik: historia to lista zmian [czas, cena], więc cena obowiązuje aż do następnego wpisu.
+function journalLegs(D) {
+  const day = (s) => new Date(s + 'T12:00').toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long' });
+  return D.trips.map((t) => {
+    const legs = Object.keys(D.history ?? {}).sort((a, b) => a.slice(-10).localeCompare(b.slice(-10))).flatMap((key) => {
+      const [route, date] = key.split('|');
+      const out = route === `${D.origin}-${t.to}`, back = route === `${t.to}-${D.origin}`;
+      if (out && (date < t.out || date > (t.outTo ?? t.out)) || back && !t.days.includes(date) || !out && !back) return [];
+      const near = back && (date < t.backFrom || date > t.backTo) ? ' (dzień obok)' : '';
+      const text = `${out ? 'wylot' : 'powrót'} ${day(date)}${near}`;
+      return [{ key, text, name: `${t.name}, ${text}` }];
+    });
+    return { name: t.name, legs };
+  });
+}
+
+const stamp = (ms) => new Date(ms).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const priceText = (p) => p == null ? 'brak w sprzedaży' : zl(p);
+
+function renderJournal() {
+  const D = window.FLIGHTS;
+  if (!D || $('journal').hidden) return;
+  const groups = journalLegs(D);
+  const legs = groups.flatMap((g) => g.legs);
+  const select = $('j-leg'), wanted = select.value;
+  select.replaceChildren(...groups.map((g) => {
+    const og = el('optgroup');
+    og.label = g.name;
+    og.append(...g.legs.map((l) => { const o = el('option', l.name); o.value = l.key; return o; }));
+    return og;
+  }));
+  const all = el('option', 'wszystkie loty');
+  all.value = 'all';
+  select.append(all);
+  if (wanted) select.value = wanted;
+  if (!select.value && legs.length) select.value = legs[0].key;
+
+  const end = Date.parse(D.updatedAt ?? D.attemptedAt);
+  const range = Number($('j-range').value);
+  const step = $('j-step').value;
+  const shown = select.value === 'all' ? legs : legs.filter((l) => l.key === select.value);
+  const rows = [];
+  for (const leg of shown) {
+    const log = D.history[leg.key].map(([t, p]) => ({ t: Date.parse(t), p }));
+    const from = Math.max(range ? end - range * 864e5 : 0, log[0].t);
+    if (step === 'minute') {
+      log.forEach((x, i) => { if (x.t >= from) rows.push({ t: x.t, leg, p: x.p, prev: i ? log[i - 1].p : undefined }); });
+    } else {
+      const start = new Date(from);
+      start.setHours(0, 0, 0, 0);
+      if (step === 'month') start.setDate(1);
+      for (const d = start; d <= end;) {
+        const a = Math.max(+d, from);
+        const label = d.toLocaleDateString('pl-PL', step === 'month' ? { month: 'long', year: 'numeric' }
+          : { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        const t = +d;
+        if (step === 'month') d.setMonth(d.getMonth() + 1); else d.setDate(d.getDate() + 1);
+        const inside = log.filter((x) => x.t > a && x.t < +d);
+        const opening = log.findLast((x) => x.t <= a);
+        const seq = opening ? [opening, ...inside] : inside;
+        const prices = seq.map((x) => x.p).filter((p) => p != null);
+        if (seq.length) rows.push({ t, leg, label, last: seq.at(-1).p,
+          min: prices.length ? Math.min(...prices) : null, max: prices.length ? Math.max(...prices) : null });
+      }
+    }
+  }
+  rows.sort((a, b) => b.t - a.t);
+
+  const hr = el('tr');
+  hr.append(...(step === 'minute' ? ['Kiedy', 'Cena za osobę', 'Zmiana']
+    : [step === 'day' ? 'Dzień' : 'Miesiąc', 'Najniższa', 'Najwyższa', 'Ostatnia']).map((x) => el('th', x)));
+  $('log').tHead.replaceChildren(hr);
+  $('log').tBodies[0].replaceChildren(...rows.slice(0, 500).map((r) => {
+    const tr = el('tr'), first = el('td', step === 'minute' ? stamp(r.t) : r.label);
+    if (select.value === 'all') first.append(el('small', r.leg.name));
+    if (step === 'minute') {
+      const diff = r.p != null && r.prev != null ? r.p - r.prev : 0;
+      tr.append(first, el('td', priceText(r.p)), diff
+        ? el('td', `${diff < 0 ? 'taniej' : 'drożej'} o ${zl(Math.abs(diff))}`, diff < 0 ? 'drop' : 'rise')
+        : el('td', r.prev === undefined ? 'pierwszy zapis' : '–', 'muted'));
+    } else tr.append(first, ...[r.min, r.max, r.last].map((p) => el('td', priceText(p))));
+    return tr;
+  }));
+  $('log').hidden = !rows.length;
+  $('log-empty').hidden = !!rows.length;
+  $('log-empty').textContent = 'W tym okresie cena się nie zmieniła.';
+
+  $('chart-box').hidden = shown.length !== 1;
+  if (shown.length === 1) drawChart(D, shown[0], range, end);
+}
+
+function drawChart(D, leg, range, end) {
+  const svg = $('chart'), W = svg.clientWidth, H = 220, L = 52, R = 14, T = 12, B = 26;
+  const log = D.history[leg.key].map(([t, p]) => ({ t: Date.parse(t), p }));
+  const from = Math.max(range ? end - range * 864e5 : 0, log[0].t);
+  const pts = [{ t: from, p: log.findLast((x) => x.t <= from).p }, ...log.filter((x) => x.t > from)];
+  const prices = pts.map((x) => x.p).filter((p) => p != null);
+  const lo = Math.floor((Math.min(D.target, ...prices) - 10) / 20) * 20, hi = Math.ceil((Math.max(D.target, ...prices) + 10) / 20) * 20;
+  const span = Math.max(end - from, 60e3);
+  const x = (t) => L + (t - from) / span * (W - L - R), y = (p) => T + (hi - p) / (hi - lo) * (H - T - B);
+  const node = (tag, attrs, text) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('aria-label', `Cena: ${leg.name}. Te same dane są w tabeli poniżej.`);
+  const parts = [];
+  for (const p of [lo, (lo + hi) / 2, hi]) {
+    parts.push(node('line', { class: 'grid', x1: L, x2: W - R, y1: y(p), y2: y(p) }),
+      node('text', { x: L - 8, y: y(p) + 4, 'text-anchor': 'end' }, `${Math.round(p)} zł`));
+  }
+  parts.push(node('line', { class: 'target', x1: L, x2: W - R, y1: y(D.target), y2: y(D.target) }),
+    node('text', { x: L + 4, y: y(D.target) - 6 }, `cena docelowa ${D.target} zł`));
+  const short = (ms) => new Date(ms).toLocaleString('pl-PL', span < 2 * 864e5
+    ? { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' });
+  parts.push(node('text', { x: L, y: H - 6 }, short(from)), node('text', { x: W - R, y: H - 6, 'text-anchor': 'end' }, short(end)));
+  let path = '', open = false;
+  pts.forEach((q, i) => {
+    if (q.p == null) { open = false; return; }
+    path += `${open ? 'L' : 'M'}${x(q.t)} ${y(q.p)}H${x(pts[i + 1]?.t ?? end)}`;
+    open = true;
+  });
+  parts.push(node('path', { class: 'line', d: path }));
+  const cross = node('line', { class: 'cross', y1: T, y2: H - B, visibility: 'hidden' });
+  const dot = node('circle', { class: 'dot', r: 6 });
+  parts.push(cross, dot);
+  svg.replaceChildren(...parts);
+  let at = end;
+  const show = (t, active) => {
+    at = Math.min(end, Math.max(from, t));
+    const p = pts.findLast((q) => q.t <= at).p;
+    for (const k of ['x1', 'x2']) cross.setAttribute(k, x(at));
+    cross.setAttribute('visibility', active ? 'visible' : 'hidden');
+    dot.setAttribute('visibility', p == null ? 'hidden' : 'visible');
+    if (p != null) { dot.setAttribute('cx', x(at)); dot.setAttribute('cy', y(p)); }
+    $('readout').textContent = `${stamp(at)}: ${priceText(p)}`;
+  };
+  const fromPointer = (e) => show(from + (e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R) * span, true);
+  svg.onpointermove = fromPointer;
+  svg.onpointerdown = fromPointer;
+  svg.onpointerleave = () => show(end, false);
+  svg.onkeydown = (e) => {
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    show(at + dir * span / 40, true);
+  };
+  show(end, false);
+}
+
+$('journal-tab').addEventListener('click', () => {
+  const open = $('journal').hidden;
+  $('journal').hidden = !open;
+  $('flights-view').hidden = open;
+  $('journal-tab').setAttribute('aria-pressed', open);
+  $('journal-tab').textContent = open ? 'Wróć do lotów' : 'Dziennik';
+  renderJournal();
+});
+for (const id of ['j-leg', 'j-step', 'j-range']) $(id).addEventListener('change', renderJournal);
+addEventListener('resize', renderJournal);
+
 // Wybrane filtry są w adresie, więc przetrwają odświeżenie strony.
 const FILTERS = ['region', 'limit', 'sort'];
 const saved = new URLSearchParams(location.hash.slice(1));
@@ -373,6 +580,7 @@ async function refresh() {
   if (window.FLIGHTS && data.attemptedAt <= window.FLIGHTS.attemptedAt) return false;
   window.FLIGHTS = data;
   render();
+  renderJournal();
   return true;
 }
 if (location.protocol.startsWith('http')) {
@@ -391,7 +599,7 @@ if (location.protocol.startsWith('http')) {
     $('refresh').disabled = false;
   });
 } else {
-  $('refresh-row').hidden = true;
+  $('refresh').hidden = true;
 }
 </script>
 </body>

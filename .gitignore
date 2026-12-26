@@ -1,3 +1,4 @@
 *.tmp
 alert.txt
+alert-target.txt
 .claude/

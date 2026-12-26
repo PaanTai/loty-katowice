@@ -25,6 +25,8 @@ const NEARBY_DAYS = 2;
 const PEOPLE = 3;
 // Najmniejszy spadek ceny za osobę (w obie strony), o którym wysyłamy powiadomienie.
 const MIN_DROP = 1;
+// Cena docelowa jednego lotu za osobę: osobny, pilny alert, gdy lot w wybranych dniach tyle kosztuje lub mniej.
+const TARGET_PRICE = 120;
 // Wyjazdy są sprawdzane przy każdym uruchomieniu, pełna lista lotów rzadziej.
 const FULL_EVERY_MINUTES = 30;
 
@@ -32,6 +34,7 @@ const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
 const PAGE_FILE = new URL('./index.html', import.meta.url);
 const ALERT_FILE = new URL('./alert.txt', import.meta.url);
+const TARGET_FILE = new URL('./alert-target.txt', import.meta.url);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -155,8 +158,14 @@ for (const t of trips.filter((t) => !routes.includes(t.to))) {
 
 // Spadki ceny za osobę dla każdej pary wybranych dni. Cena odniesienia rośnie razem z ceną,
 // a maleje dopiero po wysłaniu powiadomienia, więc kilka małych spadków też się zsumuje.
+const now = new Date().toISOString();
 const refs = { ...previous?.refs };
 const drops = [];
+// Historia każdego lotu na stronie: [czas, cena] tylko przy zmianie, null = zniknął ze sprzedaży.
+const history = { ...previous?.history };
+// Loty, o których cenie docelowej już powiadomiliśmy. Alert wraca, gdy cena wzrośnie i znów spadnie.
+const targets = {};
+const hits = [];
 const zl = (n) => `${n.toFixed(2).replace('.', ',')} zł`;
 const shortDay = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
 for (const t of trips) {
@@ -164,6 +173,27 @@ for (const t of trips) {
     && f.departure.slice(0, 10) >= t.out && f.departure.slice(0, 10) <= t.outTo);
   const backs = returns.filter((f) => f.from === t.to
     && f.departure.slice(0, 10) >= t.backFrom && f.departure.slice(0, 10) <= t.backTo);
+  const shown = returns.filter((f) => f.from === t.to && t.days.includes(f.departure.slice(0, 10)));
+  const seen = new Set();
+  for (const f of [...outs, ...shown]) {
+    const key = `${f.from ?? ORIGIN}-${f.to}|${f.departure.slice(0, 10)}`;
+    seen.add(key);
+    const log = history[key] ?? [];
+    if (log.at(-1)?.[1] !== f.price) history[key] = [...log, [now, f.price]];
+  }
+  for (const [key, log] of Object.entries(history)) {
+    const mine = key.startsWith(`${ORIGIN}-${t.to}|`) || key.startsWith(`${t.to}-${ORIGIN}|`);
+    if (mine && !errors.length && !seen.has(key) && log.at(-1)[1] != null) history[key] = [...log, [now, null]];
+  }
+  for (const f of [...outs, ...backs]) {
+    if (f.price > TARGET_PRICE) continue;
+    const key = `${f.from ?? ORIGIN}-${f.to}|${f.departure.slice(0, 10)}`;
+    targets[key] = true;
+    if (!previous?.targets?.[key]) {
+      hits.push(`${t.name}, ${outs.includes(f) ? 'wylot' : 'powrót'} ${shortDay(f.departure)} o ${f.departure.slice(11, 16)}: ` +
+        `${zl(f.price)} za osobę. Dla ${PEOPLE} osób: ${zl(f.price * PEOPLE)}.`);
+    }
+  }
   for (const out of outs) {
     for (const back of backs) {
       const key = `${t.to}|${out.departure.slice(0, 10)}|${back.departure.slice(0, 10)}`;
@@ -180,12 +210,12 @@ for (const t of trips) {
   }
 }
 await rm(ALERT_FILE, { force: true });
+await rm(TARGET_FILE, { force: true });
+if (hits.length) await writeFile(TARGET_FILE, hits.join('\n\n'));
 if (drops.length) {
   await writeFile(ALERT_FILE, drops.join('\n\n'));
-
 }
 
-const now = new Date().toISOString();
 const result = {
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
   attemptedAt: now,
@@ -200,6 +230,9 @@ const result = {
   returns,
   tripFlights,
   refs,
+  targets,
+  target: TARGET_PRICE,
+  history,
   routes: routes.map((code) => ({ code, ...DESTINATIONS[code] })),
   flights: flights.sort((a, b) => a.price - b.price || a.departure.localeCompare(b.departure)),
 };
@@ -218,6 +251,6 @@ await save(DATA_FILE, json);
 const count = (limit) => flights.filter((f) => f.price <= limit).length;
 console.log(`${full ? 'Pełne pobranie' : 'Tylko wyjazdy'}. Loty: ${flights.length}, do ${LIMITS.ideal} zł: ${count(LIMITS.ideal)}, ` +
   `do ${LIMITS.max} zł: ${count(LIMITS.max)}, błędy: ${errors.length}`);
-console.log(`Spadki cen: ${drops.length}`);
+console.log(`Spadki cen: ${drops.length}, cena docelowa: ${hits.length}`);
 errors.forEach((e) => console.error(e));
 if (errors.length) process.exitCode = 1;

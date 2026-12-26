@@ -38,13 +38,14 @@ jobs:
           TEST_ALERT: ${{ inputs.test_alert }}
         run: |
           send() {
-            jq -n --arg topic "$NTFY_TOPIC" --arg title "$1" --arg message "$2" \
-              '{topic: $topic, title: $title, message: $message, priority: 4, tags: ["airplane"], click: "https://paantai.github.io/loty-katowice/"}' |
+            jq -n --arg topic "$NTFY_TOPIC" --arg title "$1" --arg message "$2" --argjson priority "${3:-4}" \
+              '{topic: $topic, title: $title, message: $message, priority: $priority, tags: ["airplane"], click: "https://paantai.github.io/loty-katowice/"}' |
               curl -sS --fail --retry 3 --max-time 30 -o /dev/null -H 'Content-Type: application/json' -d @- https://ntfy.sh/
           }
           if [ "$TEST_ALERT" = "true" ]; then
             send 'Próbny alert' 'Działa! Taka wiadomość przyjdzie, gdy cena lotu za osobę spadnie.'
           fi
+          if [ -f alert-target.txt ]; then send 'Cena docelowa! Lot do 120 zł' "$(cat alert-target.txt)" 5; fi
           if [ -f alert.txt ]; then send 'Spadek ceny lotów' "$(cat alert.txt)"; fi
       - name: Zapisz ceny w repozytorium
         run: |
