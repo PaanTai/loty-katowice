@@ -14,9 +14,9 @@ const LIMITS = { ideal: 120, max: 160 };
 
 // Zaplanowane wyjazdy: dzień wylotu (out, a przy zakresie też outTo) i zakres dni powrotu. Tu zmienisz terminy.
 const TRIPS = [
-  { name: 'Sardynia', to: 'AHO', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
+  { name: 'Sardynia', to: 'AHO', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
   // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
-  { name: 'Neapol', to: 'NAP', out: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
+  { name: 'Neapol', to: 'NAP', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
     wizz: { day: '2027-04-23', time: '15:15', price: 419, checked: '2026-12-26' } },
   { name: 'Bari', to: 'BRI', out: '2027-07-24', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
