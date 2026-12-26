@@ -31,7 +31,7 @@ const FULL_EVERY_MINUTES = 30;
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
 const PAGE_FILE = new URL('./index.html', import.meta.url);
-const ALERT_FILE = new URL('./alert.md', import.meta.url);
+const ALERT_FILE = new URL('./alert.txt', import.meta.url);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -170,7 +170,7 @@ for (const t of trips) {
       const total = Math.round((out.price + back.price) * 100) / 100;
       const ref = refs[key];
       if (ref != null && total <= ref - MIN_DROP) {
-        drops.push(`- **${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę** ` +
+        drops.push(`${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę ` +
           `(było ${zl(ref)}, taniej o ${zl(ref - total)}). Dla ${PEOPLE} osób: ${zl(total * PEOPLE)}.`);
         refs[key] = total;
       } else if (ref == null || total > ref) {
@@ -181,8 +181,8 @@ for (const t of trips) {
 }
 await rm(ALERT_FILE, { force: true });
 if (drops.length) {
-  await writeFile(ALERT_FILE, `@PaanTai Spadek ceny lotów:\n\n${drops.join('\n')}\n\n` +
-    'Zobacz na stronie: https://paantai.github.io/loty-katowice/\n');
+  await writeFile(ALERT_FILE, drops.join('\n\n'));
+
 }
 
 const now = new Date().toISOString();
