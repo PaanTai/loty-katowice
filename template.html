@@ -706,11 +706,20 @@ function renderRanking(D, flights, peopleText) {
 
 // Mapa nieba: miasta jako gwiazdy, rozmieszczone według prawdziwych współrzędnych.
 const CITIES = { AHO: [61, 262], NAP: [218, 257], BRI: [298, 250] };
+// List leci z Katowic do najtańszego miejsca: 6,4 s lotu i 1,6 s postoju. Pozycję liczy skrypt,
+// bo wbudowana animacja SVG (animateMotion) nie rusza w części telefonów.
+let flyer = null;
+function flyLetter(now) {
+  if (!flyer) return;
+  const { g, from, to: [x, y] } = flyer, v = Math.min(1, now % 8000 / 6400), p = v * v * (3 - 2 * v), q = 1 - p;
+  const at = (a, b) => (q * q * a + 2 * q * p * ((a + b) / 2 - 34) + p * p * b).toFixed(2);
+  g.setAttribute('transform', `translate(${at(from[0], x)} ${at(from[1], y)})`);
+}
 function renderMap(D, pairs, people) {
   const from = [349, 42], star = (x, y, r) => `<path class="star" d="M${x} ${y - r}L${x + r * .24} ${y - r * .24}L${x + r} ${y}L${x + r * .24} ${y + r * .24}L${x} ${y + r}L${x - r * .24} ${y + r * .24}L${x - r} ${y}L${x - r * .24} ${y - r * .24}Z"/>`;
   const list = D.trips.filter((t) => CITIES[t.to]), best = pairs[0]?.t.to;
   const way = (to) => { const [x, y] = CITIES[to]; return `M${from}Q${(from[0] + x) / 2 - 34} ${(from[1] + y) / 2 - 34} ${x} ${y}`; };
-  const letter = motionOn() && best && CITIES[best] ? `<g class="letter"><path class="wing" d="M-7 -5C-24 -22 -26 -8 -7 -2Z"/><path class="wing" d="M7 -5C24 -22 26 -8 7 -2Z"/><rect x="-11" y="-7" width="22" height="15" rx="1.500"/><path class="flap" d="M-11 -7L0 2 11 -7"/><circle class="wax" cy="2" r="3"/><animateMotion dur="8s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.8;1" keyPoints="0;1;1" keySplines=".4 0 .4 1;0 0 1 1" path="${way(best)}"/></g>` : '';
+  const letter = motionOn() && best && CITIES[best] ? `<g class="letter"><path class="wing" d="M-7 -5C-24 -22 -26 -8 -7 -2Z"/><path class="wing" d="M7 -5C24 -22 26 -8 7 -2Z"/><rect x="-11" y="-7" width="22" height="15" rx="1.500"/><path class="flap" d="M-11 -7L0 2 11 -7"/><circle class="wax" cy="2" r="3"/></g>` : '';
   const svg = SVG(`<svg viewBox="0 0 400 325" role="group" aria-label="Mapa kierunków z najniższą ceną wyjazdu">
     ${[70, 140, 215].map((r) => `<circle class="ring" cx="349" cy="42" r="${r}"/>`).join('')}<circle class="ring ticks" cx="349" cy="42" r="178"/>
     ${list.map((t) => `<path class="way${t.to === best ? ' top' : ''}" d="${way(t.to)}"/>`).join('')}
@@ -727,6 +736,9 @@ function renderMap(D, pairs, people) {
     g.addEventListener('click', go);
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   }
+  const flying = svg.querySelector('.letter');
+  flyer = flying && { g: flying, from, to: CITIES[best] };
+  flyLetter(performance.now());
   $('map').replaceChildren(svg, el('figcaption', 'Dotknij gwiazdy, żeby wybrać loty'));
 }
 
@@ -1500,6 +1512,7 @@ function drawSky(t) {
 }
 function skyLoop(t) {
   if (!motionOn() || document.hidden) { skyLoop.on = false; return; }
+  flyLetter(t);
   if (t - lastSky > 50) { lastSky = t; drawSky(t); }
   requestAnimationFrame(skyLoop);
 }
