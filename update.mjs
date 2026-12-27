@@ -19,6 +19,8 @@ const LIMITS = { ideal: 120, max: 160 };
 // currency: waluta kraju docelowego, do kwot w poradniku.
 // Zaplanowane wyjazdy: dzień wylotu (out, a przy zakresie też outTo) i zakres dni powrotu. Tu zmienisz terminy.
 const TRIPS = [
+  // Lotnisko Bergamo, około 50 km od Mediolanu.
+  { name: 'Mediolan', to: 'BGY', currency: 'EUR', people: 2, out: '2027-02-09', backFrom: '2027-02-12', backTo: '2027-02-12' },
   { name: 'Sardynia', to: 'AHO', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
   // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
   { name: 'Neapol', to: 'NAP', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
@@ -26,7 +28,7 @@ const TRIPS = [
   { name: 'Bari', to: 'BRI', currency: 'EUR', out: '2027-07-24', outTo: '2027-07-26', backFrom: '2027-08-02', backTo: '2027-08-02' },
 ];
 const NEARBY_DAYS = 2;
-// Liczba dorosłych: do sum na stronie i do linków. Ryanair podaje skryptowi tylko cenę za 1 osobę.
+// Liczba dorosłych, gdy wyjazd nie ma własnej (people): do sum na stronie i do linków. Ryanair podaje skryptowi tylko cenę za 1 osobę.
 const PEOPLE = 3;
 // Najmniejszy spadek ceny za osobę (w obie strony), o którym wysyłamy powiadomienie.
 const MIN_DROP = 1;
@@ -39,8 +41,9 @@ const FULL_EVERY_MINUTES = 30;
 const RATES_EVERY_HOURS = 6;
 
 // Pogoda (Open-Meteo): średnie z poprzednich lat dla terminów wyjazdów, a tuż przed wyjazdem zwykła prognoza.
-// sea: punkt na morzu blisko miasta, do temperatury wody.
+// sea: punkt na morzu blisko miasta, do temperatury wody. Miasto bez morza go nie ma.
 const PLACES = {
+  BGY: { city: 'Bergamo', at: [45.7, 9.67] },
   AHO: { city: 'Alghero', at: [40.56, 8.32], sea: [40.55, 8.25] },
   NAP: { city: 'Neapol', at: [40.85, 14.25], sea: [40.78, 14.2] },
   BRI: { city: 'Bari', at: [41.12, 16.87], sea: [41.16, 16.95] },
@@ -157,7 +160,7 @@ const shiftDay = (day, n) => {
   return d.toISOString().slice(0, 10);
 };
 const today = new Date().toLocaleDateString('sv-SE');
-const trips = TRIPS.map((t) => ({ outTo: t.out, ...t })).filter((t) => t.outTo >= today).map((t) => {
+const trips = TRIPS.map((t) => ({ outTo: t.out, people: PEOPLE, ...t })).filter((t) => t.outTo >= today).map((t) => {
   const days = [];
   for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
     if (d > t.outTo) days.push(d);
@@ -212,7 +215,7 @@ async function pastYear(place, from, until, year) {
   const [air, sea] = await Promise.all([
     meteo('archive-api', place.at, { ...range, daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum' }),
     // Temperatura wody jest dostępna dopiero od 2023 roku.
-    year < 2023 ? null : meteo('marine-api', place.sea, { ...range, hourly: 'sea_surface_temperature' }),
+    year < 2023 || !place.sea ? null : meteo('marine-api', place.sea, { ...range, hourly: 'sea_surface_temperature' }),
   ]);
   const d = air.daily;
   if (d.temperature_2m_max.some((n) => n == null)) throw new Error(`brak danych za ${year}`);
@@ -265,7 +268,7 @@ if (process.env.NTFY_TOPIC) try {
     const trip = trips.find((t) => t.to === to && outDay >= t.out && outDay <= t.outTo && t.days.includes(backDay));
     const out = [...flights, ...tripFlights].find((f) => f.to === to && f.departure.startsWith(outDay));
     const back = returns.find((f) => f.from === to && f.departure.startsWith(backDay));
-    if (trip && out && back) bought[to] = { name: trip.name, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
+    if (trip && out && back) bought[to] = { name: trip.name, people: trip.people, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
   }
   commandIds = [...done].slice(-100);
 } catch (err) {
@@ -335,7 +338,7 @@ for (const t of trips) {
     targets[key] = true;
     if (!previous?.targets?.[key]) {
       hits.push(`${t.name}, ${outs.includes(f) ? 'wylot' : 'powrót'} ${shortDay(f.departure)} o ${f.departure.slice(11, 16)}: ` +
-        `${zl(f.price)} za osobę. Dla ${PEOPLE} osób: ${zl(f.price * PEOPLE)}.`);
+        `${zl(f.price)} za osobę. Dla ${t.people} osób: ${zl(f.price * t.people)}.`);
     }
   }
   for (const out of outs) {
@@ -347,7 +350,7 @@ for (const t of trips) {
         refs[key] = total;
       } else if (ref != null && total <= ref - MIN_DROP) {
         drops.push(`${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę ` +
-          `(było ${zl(ref)}, taniej o ${zl(ref - total)}). Dla ${PEOPLE} osób: ${zl(total * PEOPLE)}.`);
+          `(było ${zl(ref)}, taniej o ${zl(ref - total)}). Dla ${t.people} osób: ${zl(total * t.people)}.`);
         refs[key] = total;
       } else if (ref == null || total > ref) {
         refs[key] = total;
