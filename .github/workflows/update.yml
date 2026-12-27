@@ -21,6 +21,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      fresh: ${{ steps.state.outputs.fresh }}
+      recovered: ${{ steps.state.outputs.recovered }}
     steps:
       # Zawsze najnowsze dane, także gdy uruchomienie czekało w kolejce na poprzednie.
       - uses: actions/checkout@v4
@@ -51,6 +54,16 @@ jobs:
           if [ -f alert-target.txt ]; then send 'Cena docelowa! Lot do 120 zł' "$(cat alert-target.txt)" 5; fi
           if [ -f alert-reminder.txt ]; then send 'Twój lot: przypomnienie' "$(cat alert-reminder.txt)" 5; fi
           if [ -f alert.txt ]; then send 'Spadek ceny lotów' "$(cat alert.txt)"; fi
+      # fresh: to uruchomienie pobrało wszystkie ceny. recovered: poprzednio udało się to ponad 2 godziny temu.
+      - name: Sprawdź, czy ceny są świeże
+        id: state
+        run: |
+          before=$(git show HEAD:data.json | jq -r '.updatedAt // empty')
+          after=$(jq -r '.updatedAt // empty' data.json)
+          if [ -n "$after" ] && [ "$after" != "$before" ]; then
+            echo 'fresh=true' >> "$GITHUB_OUTPUT"
+            if [ -n "$before" ] && [ $(( $(date +%s) - $(date -d "$before" +%s) )) -gt 7200 ]; then echo 'recovered=true' >> "$GITHUB_OUTPUT"; fi
+          fi
       - name: Zapisz ceny w repozytorium
         run: |
           git config user.name 'github-actions[bot]'
@@ -79,6 +92,26 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+      # Alarm o awarii: na ntfy czeka wiadomość z opóźnieniem 2 godzin, a każda udana publikacja przesuwa ją dalej.
+      # Dochodzi więc tylko wtedy, gdy ceny przestaną się odświeżać, także gdy stanie cały GitHub.
+      - name: Przesuń alarm o awarii
+        if: needs.update.outputs.fresh == 'true'
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          RECOVERED: ${{ needs.update.outputs.recovered }}
+        run: |
+          post() { curl -sS --fail --retry 3 --max-time 30 -o /dev/null -H 'Content-Type: application/json' -d @- https://ntfy.sh/; }
+          page='https://paantai.github.io/loty-katowice/'
+          if [ "$RECOVERED" = "true" ]; then
+            jq -n --arg topic "$NTFY_TOPIC" --arg click "$page" '{topic: $topic, title: "Ceny znów się odświeżają", message: "Awaria minęła. Strona pokazuje aktualne ceny.", priority: 3, tags: ["white_check_mark"], click: $click}' | post
+          fi
+          # W dniu ostatniego powrotu obserwowanie się kończy, więc alarm jest odwoływany.
+          if [[ ! "$(date +%F)" < "2027-08-02" ]]; then
+            curl -sS --fail --max-time 30 -o /dev/null -X DELETE "https://ntfy.sh/$NTFY_TOPIC/awaria"
+          else
+            jq -n --arg topic "$NTFY_TOPIC" --arg click "$page" '{topic: $topic, sequence_id: "awaria", delay: "2h", title: "Awaria: ceny się nie odświeżają", message: "Od 2 godzin nie udało się pobrać nowych cen, więc te na stronie mogą być nieaktualne. Gdy wszystko wróci do normy, przyjdzie osobna wiadomość.", priority: 4, tags: ["warning"], click: $click}' | post
+          fi
 
   # Zaplanuj następną aktualizację, także gdy ta się nie udała.
   next:

@@ -95,6 +95,11 @@
   .rule .src { margin-top: 8px; font-size: .9rem; }
   .src a { font-weight: 400; margin-right: 12px; }
   #guide ul { padding-left: 20px; margin: 0; } #guide li { margin-bottom: 8px; }
+  #w-body .card { margin-top: 12px; } #w-body h3 { padding: 0; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0; }
+  .facts dt { color: var(--muted); font-size: .9rem; } .facts dd { margin: 0; font-size: 1.35rem; font-weight: 600; color: var(--gold); }
+  #w-body h4 { margin: 16px 0 6px; } #w-body summary { cursor: pointer; color: var(--gold); padding: 10px 0; }
+  #w-body th, #w-body td { padding: 8px 10px 8px 0; white-space: normal; }
   dialog { color: var(--ink); background: var(--panel); border: 1px solid var(--gold); border-radius: 10px; max-width: 440px; width: calc(100% - 28px); padding: 20px; }
   dialog::backdrop { background: rgb(0 0 0 / .7); }
   dialog input { font: inherit; width: 100%; min-height: 46px; margin: 12px 0 0; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
@@ -118,7 +123,8 @@
       calc(40px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
     h2 { margin-top: 30px; }
     #refresh-row { display: flex; flex-wrap: wrap; gap: 6px 10px; }
-    #refresh-row button { flex: 1; min-height: 48px; margin: 0; padding: 9px 6px; }
+    .facts { grid-template-columns: 1fr 1fr; }
+    #refresh-row button { flex: 1 1 40%; min-height: 48px; margin: 0; padding: 9px 6px; }
     .actions > * { flex: 1 1 auto; min-height: 44px; padding: 0 14px; }
     .actions a { display: flex; align-items: center; justify-content: center; border: 1px solid var(--gold); border-radius: 7px; text-decoration: none; }
     .trip td .ghost { width: 100%; min-height: 44px; margin: 8px 0 0; }
@@ -174,7 +180,7 @@
   <h1>Loty z Katowic: Sardynia, Neapol i Bari</h1>
   <p class="muted" id="status">Wczytuję ceny…</p>
   <p id="warning" role="alert" hidden></p>
-  <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <button id="journal-tab" class="tab" type="button" aria-pressed="false">Dziennik</button> <button id="guide-tab" class="tab" type="button" aria-pressed="false">Poradnik</button> <span class="muted" id="refresh-info" role="status"></span></p>
+  <p id="refresh-row"><button id="refresh" type="button">Odśwież</button> <button id="journal-tab" class="tab" type="button" aria-pressed="false">Dziennik</button> <button id="guide-tab" class="tab" type="button" aria-pressed="false">Poradnik</button> <button id="weather-tab" class="tab" type="button" aria-pressed="false">Pogoda</button> <span class="muted" id="refresh-info" role="status"></span></p>
 
   <section id="journal" aria-label="Dziennik cen" hidden>
     <h2>Dziennik cen</h2>
@@ -206,6 +212,13 @@
     <div class="controls"><label>Kierunek <select id="g-dest"></select></label></div>
     <p class="muted" id="g-rate"></p>
     <div id="g-body"></div>
+  </section>
+
+  <section id="weather" aria-label="Pogoda" hidden>
+    <h2>Pogoda w Waszych terminach</h2>
+    <p class="muted">Średnie z poprzednich lat pokazują, czego się spodziewać. Zwykła prognoza pojawi się tu sama około 2 tygodni przed wylotem.</p>
+    <div id="w-body"></div>
+    <p class="muted verdict">Dane: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Dzień z deszczem to co najmniej 1 mm opadu.</p>
   </section>
 
   <dialog id="channel" aria-labelledby="channel-title"><form method="dialog">
@@ -882,19 +895,66 @@ function drawChart(D, leg, range, end) {
   show(end, false);
 }
 
+// Kody pogody WMO, których używa Open-Meteo.
+const SKY = [[0, 'słonecznie'], [2, 'trochę chmur'], [3, 'pochmurno'], [48, 'mgła'], [57, 'mżawka'], [67, 'deszcz'], [77, 'śnieg'],
+  [82, 'przelotny deszcz'], [86, 'przelotny śnieg'], [99, 'burza']];
+
+function renderWeather() {
+  const D = window.FLIGHTS;
+  if (!D || $('weather').hidden) return;
+  // Otwarte listy lat zostają otwarte po odświeżeniu danych.
+  const open = new Set([...$('w-body').querySelectorAll('details[open]')].map((d) => d.dataset.to));
+  const avg = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const deg = (n) => n == null ? 'brak' : `${Math.round(n)}\u00a0°C`.replace('-', '−');
+  const date = (s, o = { day: 'numeric', month: 'long' }) => new Date(s + 'T12:00').toLocaleDateString('pl-PL', o);
+  const table = (heads, rows) => {
+    const t = el('table'), h = el('thead'), b = el('tbody'), hr = el('tr');
+    hr.append(...heads.map((x) => { const th = el('th', x); th.scope = 'col'; return th; })); h.append(hr);
+    b.append(...rows.map((r) => { const tr = el('tr'); tr.append(...r.map((x) => el('td', x))); return tr; }));
+    t.append(h, b); return t;
+  };
+  const cards = Object.entries(D.weather ?? {}).sort((a, b) => a[1].from.localeCompare(b[1].from)).map(([to, w]) => {
+    const card = el('div', null, 'card');
+    card.append(el('h3', w.city === w.name ? w.name : `${w.name} (${w.city})`), el('p', `${date(w.from)} – ${date(w.until)}`, 'muted'));
+    if (w.forecast?.length) {
+      card.append(el('h4', 'Prognoza'), table(['Dzień', 'Pogoda', 'Dzień / noc', 'Szansa deszczu'], w.forecast.map((f) => [
+        date(f.day, { weekday: 'short', day: 'numeric', month: 'numeric' }), SKY.find(([c]) => f.code != null && f.code <= c)?.[1] ?? 'brak danych',
+        `${deg(f.max)} / ${deg(f.min)}`, f.rain == null ? 'brak' : `${f.rain}%`])),
+        el('p', `Pobrana ${stamp(Date.parse(w.forecastAt))}. Dni dalsze niż tydzień traktuj orientacyjnie.`, 'muted verdict'));
+    }
+    if (!w.years) { card.append(el('p', 'Średnie z poprzednich lat jeszcze się nie pobrały. Kolejna próba za około pół godziny.', 'verdict')); return card; }
+    const y = w.years, seas = y.map((x) => x.sea).filter((n) => n != null), sea = seas.length ? avg(seas) : null;
+    const total = Math.round((new Date(w.until) - new Date(w.from)) / DAY) + 1, max = avg(y.map((x) => x.max)), min = avg(y.map((x) => x.min));
+    const facts = el('dl', null, 'facts');
+    for (const [k, v] of [['W dzień', deg(max)], ['W nocy', deg(min)], ['Morze', deg(sea)], ['Deszcz', `${Math.round(avg(y.map((x) => x.rain)))} z ${total} dni`]]) {
+      const box = el('div'); box.append(el('dt', k), el('dd', v)); facts.append(box);
+    }
+    const water = sea == null ? '' : sea < 18 ? 'Morze jest zimne, raczej na spacer niż na kąpiel.' : sea < 22 ? 'Morze jest chłodne, ale da się kąpać.' : 'Morze jest ciepłe, dobre do kąpieli.';
+    const wear = max < 22 ? 'Weź bluzę i lekką kurtkę, wieczory są chłodne.' : max < 27 ? 'W dzień wystarczą lekkie ubrania, na wieczór weź bluzę.' : 'Będzie gorąco: weź krem z filtrem, nakrycie głowy i wodę, a w środku dnia szukaj cienia.';
+    const years = el('details'); years.dataset.to = to; years.open = open.has(to);
+    years.append(el('summary', 'Jak było w poprzednich latach'), table(['Rok', 'Dzień', 'Noc', 'Morze', 'Dni z deszczem'],
+      y.map((x) => [String(x.year), deg(x.max), deg(x.min), x.sea == null ? '–' : deg(x.sea), String(x.rain)])));
+    card.append(el('h4', 'Zwykle w tych dniach'), facts, el('p', `${water} ${wear}`.trim()), 
+      el('p', `Średnia z lat ${y.at(-1).year}–${y[0].year}${seas.length ? `, morze od ${Math.min(...y.filter((x) => x.sea != null).map((x) => x.year))} roku` : ''}.`, 'muted verdict'), years);
+    return card;
+  });
+  $('w-body').replaceChildren(...(cards.length ? cards : [el('p', 'Pogoda jeszcze się nie pobrała. Zajrzyj za kilka minut.', 'card')]));
+}
+
 function showView(name, dest) {
-  for (const [id, label] of [['journal', 'Dziennik'], ['guide', 'Poradnik']]) {
+  for (const [id, label] of [['journal', 'Dziennik'], ['guide', 'Poradnik'], ['weather', 'Pogoda']]) {
     $(id).hidden = id !== name;
     $(id + '-tab').setAttribute('aria-pressed', id === name);
     $(id + '-tab').textContent = id === name ? 'Wróć' : label;
   }
   $('flights-view').hidden = !!name;
   renderJournal();
+  renderWeather();
   renderGuide();
   if (dest) { $('g-dest').value = dest; renderGuide(); }
   scrollTo(0, 0);
 }
-for (const id of ['journal', 'guide']) $(id + '-tab').addEventListener('click', () => showView($(id).hidden ? id : null));
+for (const id of ['journal', 'guide', 'weather']) $(id + '-tab').addEventListener('click', () => showView($(id).hidden ? id : null));
 $('g-dest').addEventListener('change', renderGuide);
 for (const id of ['j-leg', 'j-step', 'j-range']) $(id).addEventListener('change', renderJournal);
 addEventListener('resize', renderJournal);
@@ -921,6 +981,7 @@ async function refresh() {
   render();
   renderJournal();
   renderGuide();
+  renderWeather();
   return true;
 }
 if (location.protocol.startsWith('http')) {

@@ -37,6 +37,17 @@ const FULL_EVERY_MINUTES = 30;
 // Kurs średni NBP (tabela A) do kwot w poradniku. NBP ogłasza go raz w dni robocze.
 const RATES_EVERY_HOURS = 6;
 
+// Pogoda (Open-Meteo): średnie z poprzednich lat dla terminów wyjazdów, a tuż przed wyjazdem zwykła prognoza.
+// sea: punkt na morzu blisko miasta, do temperatury wody.
+const PLACES = {
+  AHO: { city: 'Alghero', at: [40.56, 8.32], sea: [40.55, 8.25] },
+  NAP: { city: 'Neapol', at: [40.85, 14.25], sea: [40.78, 14.2] },
+  BRI: { city: 'Bari', at: [41.12, 16.87], sea: [41.16, 16.95] },
+};
+const CLIMATE_YEARS = 10;
+const FORECAST_DAYS = 15;
+const FORECAST_EVERY_HOURS = 3;
+
 const DATA_FILE = new URL('./data.json', import.meta.url);
 const TEMPLATE_FILE = new URL('./template.html', import.meta.url);
 const PAGE_FILE = new URL('./index.html', import.meta.url);
@@ -183,6 +194,57 @@ if (!rates || currencies.some((c) => !rates.mid[c]) || Date.now() - new Date(rat
   console.warn(`Kurs NBP: ${err.message}`);
 }
 
+// Pogoda. Błąd pogody nie wpływa na ceny: zostają poprzednie dane, a następna próba jest przy pełnym pobraniu.
+async function meteo(host, [latitude, longitude], params) {
+  const query = new URLSearchParams({ latitude, longitude, timezone: 'Europe/Rome', ...params });
+  const res = await fetch(`https://${host}.open-meteo.com/v1/${host.split('-')[0] === 'api' ? 'forecast' : host.split('-')[0]}?${query}`,
+    { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+const mean = (list) => {
+  const known = list.filter((n) => n != null);
+  return known.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length * 10) / 10 : null;
+};
+async function pastYear(place, from, until, year) {
+  const range = { start_date: year + from.slice(4), end_date: year + until.slice(4) };
+  const [air, sea] = await Promise.all([
+    meteo('archive-api', place.at, { ...range, daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum' }),
+    // Temperatura wody jest dostępna dopiero od 2023 roku.
+    year < 2023 ? null : meteo('marine-api', place.sea, { ...range, hourly: 'sea_surface_temperature' }),
+  ]);
+  const d = air.daily;
+  if (d.temperature_2m_max.some((n) => n == null)) throw new Error(`brak danych za ${year}`);
+  return { year, max: mean(d.temperature_2m_max), min: mean(d.temperature_2m_min),
+    rain: d.precipitation_sum.filter((mm) => mm >= 1).length, sea: sea && mean(sea.hourly.sea_surface_temperature) };
+}
+const weather = {};
+for (const t of TRIPS.filter((t) => PLACES[t.to] && t.backTo >= today)) {
+  const place = PLACES[t.to], old = previous?.weather?.[t.to];
+  const same = old?.from === t.out && old?.until === t.backTo;
+  const w = weather[t.to] = same ? { ...old } : { name: t.name, city: place.city, from: t.out, until: t.backTo };
+  try {
+    // Po jednym roku, od najnowszego, bo serwis odrzuca wiele zapytań naraz. Po błędzie następna próba zaczyna od brakującego.
+    const missing = CLIMATE_YEARS - (w.years?.length ?? 0);
+    for (let i = 0; i < missing && (full || !same); i++) {
+      const year = Number(t.out.slice(0, 4)) - 1 - (w.years?.length ?? 0);
+      w.years = [...w.years ?? [], await pastYear(place, t.out, t.backTo, year)];
+    }
+    const end = shiftDay(today, FORECAST_DAYS - 1);
+    if (t.out <= end && !(Date.now() - new Date(w.forecastAt) < FORECAST_EVERY_HOURS * 3600e3)) {
+      const { daily: d } = await meteo('api', place.at, {
+        start_date: t.out > today ? t.out : today, end_date: t.backTo < end ? t.backTo : end,
+        daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      });
+      w.forecast = d.time.map((day, i) => ({ day, code: d.weather_code[i], max: d.temperature_2m_max[i],
+        min: d.temperature_2m_min[i], rain: d.precipitation_probability_max[i] })).filter((x) => x.max != null && x.min != null);
+      w.forecastAt = new Date().toISOString();
+    }
+  } catch (err) {
+    console.warn(`Pogoda ${t.name}: ${err.message}`);
+  }
+}
+
 // Kupione wyjazdy. Przycisk na stronie wysyła na prywatny kanał ntfy wiadomość z kodem, a tu ją odczytujemy.
 const bought = { ...previous?.bought };
 let commandIds;
@@ -318,6 +380,7 @@ const result = {
   targets,
   target: TARGET_PRICE,
   rates,
+  weather,
   bought,
   commandIds: commandIds ?? previous?.commandIds ?? [],
   history,
