@@ -1,5 +1,6 @@
 // Pobiera ceny lotów Ryanair z Katowic do Bari i na Sardynię i zapisuje stronę index.html (wygląd: template.html).
 // Uruchomienie: node update.mjs
+import { createHash } from 'node:crypto';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 
 // Godziny lotów są w czasie lokalnym, a serwer GitHuba działa w UTC. Polska i Włochy mają ten sam czas.
@@ -363,7 +364,10 @@ if (drops.length) {
   await writeFile(ALERT_FILE, drops.join('\n\n'));
 }
 
+const template = await readFile(TEMPLATE_FILE, 'utf8');
 const result = {
+  // Wersja wyglądu strony: gdy się zmieni, przycisk "Odśwież" wczytuje całą stronę od nowa.
+  page: createHash('sha256').update(template.replaceAll('\r', '')).digest('hex').slice(0, 12),
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
   attemptedAt: now,
   fullAt: full && !errors.length ? now : previous?.fullAt ?? null,
@@ -395,7 +399,6 @@ async function save(file, text) {
   await rename(tmp, file);
 }
 const json = JSON.stringify(result);
-const template = await readFile(TEMPLATE_FILE, 'utf8');
 await save(PAGE_FILE, template.replace('/*DATA*/null', () => json.replaceAll('<', '\\u003c')));
 await save(DATA_FILE, json);
 

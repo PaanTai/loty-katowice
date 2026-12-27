@@ -1549,10 +1549,13 @@ setInterval(showFresh, 30e3);
 
 // GitHub Pages pozwala przeglądarce trzymać stronę do 10 minut, dlatego ceny są pobierane
 // osobno, z pominięciem pamięci podręcznej: po otwarciu, po powrocie do karty i co minutę.
+const PAGE = window.FLIGHTS?.page;
+let newPage = false;
 async function refresh() {
   const res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
+  newPage = !!data.page && data.page !== PAGE;
   if (window.FLIGHTS && data.attemptedAt <= window.FLIGHTS.attemptedAt) return false;
   window.FLIGHTS = data;
   render();
@@ -1570,7 +1573,15 @@ if (location.protocol.startsWith('http')) {
     $('refresh').disabled = true;
     $('toast').textContent = 'Sprawdzam…';
     try {
-      $('toast').textContent = await refresh() ? 'Wczytano nowe ceny.' : 'Masz już najnowsze zapisane ceny.';
+      const fresh = await refresh();
+      if (newPage) {
+        $('toast').textContent = 'Wczytuję nową wersję strony…';
+        // Najpierw świeża kopia do pamięci podręcznej, bo inaczej przeglądarka mogłaby pokazać starą.
+        await fetch(location.pathname + location.search, { cache: 'reload' });
+        location.reload();
+        return;
+      }
+      $('toast').textContent = fresh ? 'Wczytano nowe ceny.' : 'Masz już najnowsze zapisane ceny.';
     } catch {
       $('toast').textContent = 'Nie udało się pobrać cen. Sprawdź internet.';
     }
