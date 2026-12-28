@@ -1201,7 +1201,7 @@ function renderWeather() {
 
 // Scena po kliknięciu „Kupione”: list, zaklęcie, miotła i lot do Włoch. Postacie są narysowane, bez użycia zdjęć.
 // Cały obraz zależy tylko od czasu (drawShow), więc scenę można zatrzymać w dowolnej chwili.
-const SHOW_END = 32;
+const SHOW_END = 39.3;
 const INK = 'fill="none" stroke="#26323f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 // Postacie: kończyny mają stawy (bark, łokieć, dłoń, biodro, kolano), a ruch liczy drawShow.
 const TAPER = (len, w1, w2, fill) => `<path d="M${-w1 / 2} 0Q${-w1 / 2 - .8} ${len * .4} ${-w2 / 2} ${len}A${w2 / 2} ${w2 / 2} 0 0 0 ${w2 / 2} ${len}Q${w1 / 2 + .8} ${len * .4} ${w1 / 2} 0A${w1 / 2} ${w1 / 2} 0 0 0 ${-w1 / 2} 0Z" fill="${fill}"/>`;
@@ -1210,8 +1210,12 @@ const OPEN = (skin, edge, nails) => {
   const tips = [[-5.8, 12, -7.6, 21.5], [-2, 13.5, -2.7, 25], [2, 13.5, 2.5, 24.5], [5.7, 12, 7, 20.5]], line = (c, w) => tips.map(([a, b, x, y]) => `<path d="M${a} ${b}L${x} ${y}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`).join('');
   return `<path d="M5 3Q10 6 12.500 14" fill="none" stroke="${edge}" stroke-width="6" stroke-linecap="round"/>${line(edge, 5.6)}<path d="M-5.500 -3Q-9 6-8.300 14Q0 18 8.300 14Q9 6 5.500 -3Z" fill="${skin}"/><path d="M5 3Q10 6 12.500 14" fill="none" stroke="${skin}" stroke-width="4.600" stroke-linecap="round"/>${line(skin, 4.3)}${nails ? tips.map(([, , x, y]) => `<ellipse cx="${x}" cy="${y + .6}" rx="1.500" ry="1.900" fill="${nails}"/>`).join('') : ''}<path d="M-4 12.500v2M0 13.500v2M4 12.500v2" stroke="${edge}" stroke-width="1" stroke-linecap="round"/>`;
 };
-// Dłoń zaciśnięta na różdżce.
-const GRIP = (skin, edge, nails) => `<rect x="-7" y="-4" width="14" height="22" rx="6" fill="${skin}"/><path d="M0 12V62" stroke="#6b3d1c" stroke-width="4" stroke-linecap="round"/><path d="M0 -7V25" stroke="#3b1d0c" stroke-width="7" stroke-linecap="round"/><path d="M-3 27H3" stroke="#c9a24a" stroke-width="2.500"/>${[0, 1, 2, 3].map((i) => `<rect x="${-8.5 + (i === 3 ? 1.5 : 0)}" y="${i * 4.7 - 1}" width="${i === 3 ? 13.5 : 16}" height="4.900" rx="2.400" fill="${skin}" stroke="${edge}" stroke-width=".9"/>${nails ? `<ellipse cx="${-5.6 + (i === 3 ? 1.5 : 0)}" cy="${i * 4.7 + 1.4}" rx="1.900" ry="1.300" fill="${nails}"/>` : ''}`).join('')}<path d="M6 7Q7 -2-1 -4" fill="none" stroke="${edge}" stroke-width="5.800" stroke-linecap="round"/><path d="M6 7Q7 -2-1 -4" fill="none" stroke="${skin}" stroke-width="4.500" stroke-linecap="round"/><circle class="tip" cy="64" r="5" fill="#fff3c0"/>`;
+// Kieliszek i pieczeń są osobno, bo kieliszek trafia do ręki. Punkt 0,0 kieliszka to dół stopki.
+const GLASS = (name) => `<g transform="translate(0 3)"><path d="M0 -24V-6M-12 -5H12" stroke="#fdf3dd" stroke-width="4" stroke-linecap="round"/><path d="M-20 -66H20Q21 -26 0 -23 -21 -26 -20 -66Z" fill="#fff" fill-opacity=".35" stroke="#fdf3dd" stroke-width="2.500"/><g data-k="${name}"><path d="M-19 -56H19Q18 -28 0 -26 -18 -28 -19 -56Z" fill="#ff7f24"/></g><rect x="-11" y="-54" width="11" height="11" rx="2" fill="#ffd0a0" opacity=".8" transform="rotate(12 -6 -48)"/><path d="M-4 -40L-12 -82" stroke="#d8323e" stroke-width="4" stroke-linecap="round"/><circle cx="18" cy="-64" r="11" fill="#ffb03a" stroke="#e0701a" stroke-width="2.500"/><path d="M18 -73v18M9 -64h18" stroke="#fff0c8" stroke-width="1.800"/></g>`;
+// Dłoń zaciśnięta na różdżce, a po lądowaniu na widelcu albo kieliszku (tool).
+const ROD = '<g class="rod"><path d="M0 12V62" stroke="#6b3d1c" stroke-width="4" stroke-linecap="round"/><path d="M0 -7V25" stroke="#3b1d0c" stroke-width="7" stroke-linecap="round"/><path d="M-3 27H3" stroke="#c9a24a" stroke-width="2.500"/><circle class="tip" cy="64" r="5" fill="#fff3c0"/></g>';
+const FORK = (name) => `<g data-k="${name}Fork"><path d="M0 -6V31" stroke="#8b929c" stroke-width="3.600" stroke-linecap="round"/><path d="M0 -6V31M-4.500 42V35Q-4.500 31 0 31T4.500 35V42M0 31V42" fill="none" stroke="#e3e7ec" stroke-width="2.200" stroke-linecap="round"/><g data-k="${name}Bite"><path d="M-9 36Q-10 27 0 27T10 37Q9 47 0 47T-9 36Z" fill="#8c3a1f" stroke="#4d1c0e" stroke-width="1.800"/><path d="M-4 33l6 -2M-4 40l8 -3" stroke="#c9713f" stroke-width="1.800" stroke-linecap="round"/></g></g>`;
+const GRIP = (skin, edge, nails, tool = '', rod = true) => `<rect x="-7" y="-4" width="14" height="22" rx="6" fill="${skin}"/>${tool}${rod ? ROD : ''}${[0, 1, 2, 3].map((i) => `<rect x="${-8.5 + (i === 3 ? 1.5 : 0)}" y="${i * 4.7 - 1}" width="${i === 3 ? 13.5 : 16}" height="4.900" rx="2.400" fill="${skin}" stroke="${edge}" stroke-width=".9"/>${nails ? `<ellipse cx="${-5.6 + (i === 3 ? 1.5 : 0)}" cy="${i * 4.7 + 1.4}" rx="1.900" ry="1.300" fill="${nails}"/>` : ''}`).join('')}<path d="M6 7Q7 -2-1 -4" fill="none" stroke="${edge}" stroke-width="5.800" stroke-linecap="round"/><path d="M6 7Q7 -2-1 -4" fill="none" stroke="${skin}" stroke-width="4.500" stroke-linecap="round"/>`;
 // Cała ręka: name + U (ramię), F (przedramię), H (dłoń).
 const LIMB = (name, [a, b], [w1, w2, w3], skin, shirt, hand, artU = '', artF = '') => `<g data-k="${name}U">${TAPER(a, w1, w2, skin)}${artU}<g data-k="${name}F">${TAPER(b, w2, w3, skin)}${artF}<g data-k="${name}H">${hand}</g></g><path d="M${-w1 / 2 - 1.5} 0L${-w1 / 2 - 3} 25Q0 29 ${w1 / 2 + 3} 25L${w1 / 2 + 1.5} 0A${w1 / 2 + 1.5} ${w1 / 2} 0 0 0 ${-w1 / 2 - 1.5} 0Z" fill="${shirt[0]}"/><path d="M${-w1 / 2 - 2} 23Q0 27 ${w1 / 2 + 2} 23M${-w1 / 4} 6Q${-w1 / 3} 12-2 17" fill="none" stroke="${shirt[1]}" stroke-width="1.600" stroke-linecap="round"/></g>`;
 const LEG = (x, [a, b], [w1, w2, w3], fill, shoe) => `<g class="leg" transform="translate(${x} 0)"><g class="thigh"><g class="up">${TAPER(a, w1, w2, fill)}</g><g class="shin">${TAPER(b, w2, w3, fill)}<path d="M${-w2 / 2 + 3} 1Q0 5 ${w2 / 2 - 3} 1" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.600" stroke-linecap="round"/><g transform="translate(0 ${b}) scale(${x < 0 ? -1 : 1} 1)">${shoe}</g></g></g></g>`;
@@ -1262,22 +1266,22 @@ const HER_INK = `<g ${INK} transform="translate(54 70)"><path d="M-53 -66Q-59 -5
 const HER_INK2 = `<g ${INK} transform="translate(-1 -21)"><path d="M3 29a5.500 5.500 0 1 0 2 9 6 6 0 0 1-2-9z" fill="#26323f"/><path d="M-1 43l1.500 3.500 3.500 1.500-3.500 1.500-1.500 3.500-1.500-3.500-3.500-1.500 3.500-1.500z" fill="#26323f" stroke-width="1"/></g>`;
 const HANDS = { her: ['#f5cbae', '#c98a69', '#c0182b'], him: ['#ecbc98', '#a86f4c', ''], kid: ['#f8d3ba', '#cf957a', ''] };
 const ARMS = {
-  herWand: LIMB('herWand', BODY.her.bones, [17, 14, 10], 'url(#a-her)', BLACK, GRIP(...HANDS.her), '', HER_INK2),
+  herWand: LIMB('herWand', BODY.her.bones, [17, 14, 10], 'url(#a-her)', BLACK, GRIP(...HANDS.her, `<g data-k="sip"><g transform="scale(.64) translate(0 12)">${GLASS('drinkB')}</g></g>`), '', HER_INK2),
   herFree: LIMB('herFree', BODY.her.bones, [17, 14, 10], 'url(#a-her)', BLACK, OPEN(...HANDS.her), '', HER_INK),
   himWand: LIMB('himWand', BODY.him.bones, [22, 18, 13], 'url(#a-him)', BLACK, `<g transform="scale(1.120)">${GRIP(...HANDS.him)}</g>`),
-  himFree: LIMB('himFree', BODY.him.bones, [22, 18, 13], 'url(#a-him)', BLACK, `<g transform="scale(1.150)">${OPEN(...HANDS.him)}<path d="M-5 5q5 5 10 1M-3 10l2 3M3 10l1 3" ${INK}/></g>`, TAPER(44, 22, 18, 'url(#sleeve)'), TAPER(42, 18, 13, 'url(#sleeve)')),
-  kidWand: LIMB('kidWand', BODY.kid.bones, [16, 13, 10], 'url(#a-kid)', GREY, GRIP(...HANDS.kid)),
+  himFree: LIMB('himFree', BODY.him.bones, [22, 18, 13], 'url(#a-him)', BLACK, `<g data-k="himFist" transform="scale(1.120)">${GRIP(...HANDS.him, FORK('him'), false)}</g><g data-k="himOpen" transform="scale(1.150)">${OPEN(...HANDS.him)}<path d="M-5 5q5 5 10 1M-3 10l2 3M3 10l1 3" ${INK}/></g>`, TAPER(44, 22, 18, 'url(#sleeve)'), TAPER(42, 18, 13, 'url(#sleeve)')),
+  kidWand: LIMB('kidWand', BODY.kid.bones, [16, 13, 10], 'url(#a-kid)', GREY, GRIP(...HANDS.kid, FORK('kid'))),
   kidFree: LIMB('kidFree', BODY.kid.bones, [16, 13, 10], 'url(#a-kid)', GREY, OPEN(...HANDS.kid)),
 };
-// Siedzący kot. Punkt 0,0 jest pod łapami, ogon rusza się osobno.
-const CAT = (name, fur, dark, light, eyes) => `<g data-k="${name}Tail"><path d="M0 0Q26 2 25 -20T34 -44" fill="none" stroke="${dark}" stroke-width="11" stroke-linecap="round"/><path d="M0 0Q26 2 25 -20T34 -44" fill="none" stroke="${fur}" stroke-width="7" stroke-linecap="round"/></g>
-  <path d="M-20 0Q-25 -38-9 -46H9Q25 -38 20 0Z" fill="${fur}" stroke="${dark}" stroke-width="2" stroke-linejoin="round"/><path d="M-9 -2Q-13 -34 0 -38 13 -34 9 -2Z" fill="${light}"/><path d="M-20 0Q-25 -38-9 -46H9Q25 -38 20 0Z" fill="url(#fold)"/><path d="M-20 -22l8 2M-21 -13l8 1M20 -22l-8 2M21 -13l-8 1" stroke="${dark}" stroke-width="3" stroke-linecap="round"/><ellipse cx="-9" cy="-2" rx="8" ry="5" fill="${light}" stroke="${dark}" stroke-width="1.500"/><ellipse cx="9" cy="-2" rx="8" ry="5" fill="${light}" stroke="${dark}" stroke-width="1.500"/>
-  <g class="head"><path d="M-23 -60L-22 -88-6 -77H6L22 -88 23 -60Q21 -40 0 -40T-23 -60Z" fill="${fur}" stroke="${dark}" stroke-width="2" stroke-linejoin="round"/><path d="M-23 -60L-22 -88-6 -77H6L22 -88 23 -60Q21 -40 0 -40T-23 -60Z" fill="url(#fold)"/><path d="M-11 -3v3M-7 -3v3M7 -3v3M11 -3v3" stroke="${dark}" stroke-width="1.200" stroke-linecap="round"/><path d="M-18 -73v-8l7 5zM18 -73v-8l-7 5z" fill="#f0a3a0"/><path d="M0 -76v8M-6 -75l1 6M6 -75l-1 6M-22 -58l7 1M22 -58l-7 1" stroke="${dark}" stroke-width="2.500" stroke-linecap="round"/>
-  <ellipse cy="-49" rx="10" ry="7" fill="${light}"/><ellipse cx="-9" cy="-60" rx="4.500" ry="5" fill="${eyes}"/><ellipse cx="9" cy="-60" rx="4.500" ry="5" fill="${eyes}"/><path d="M-9 -64v8M9 -64v8" stroke="#141414" stroke-width="2.800" stroke-linecap="round"/><path d="M-3 -54h6l-3 3.500z" fill="#d9707a"/><path d="M0 -50q-3 4-6 1M0 -50q3 4 6 1" fill="none" stroke="#3a2a26" stroke-width="1.600" stroke-linecap="round"/><path d="M-12 -51l-15 -3M-12 -48l-15 2M12 -51l15 -3M12 -48l15 2" stroke="#fff" stroke-width="1.200" opacity=".8"/></g>`;
+// Siedzący, solidnie odkarmiony kot. Punkt 0,0 jest pod łapami, ogon rusza się osobno.
+const CAT = (name, fur, dark, light, eyes) => `<g data-k="${name}Tail"><path d="M0 0Q26 2 25 -20T34 -44" fill="none" stroke="${dark}" stroke-width="14" stroke-linecap="round"/><path d="M0 0Q26 2 25 -20T34 -44" fill="none" stroke="${fur}" stroke-width="10" stroke-linecap="round"/></g>
+  <path d="M-26 1Q-40 -3-38 -20-35 -40-13 -47H13Q35 -40 38 -20 40 -3 26 1Z" fill="${fur}" stroke="${dark}" stroke-width="2" stroke-linejoin="round"/><path d="M-15 -1Q-27 -10-22 -24-16 -38 0 -39 16 -38 22 -24 27 -10 15 -1Z" fill="${light}"/><path d="M-26 1Q-40 -3-38 -20-35 -40-13 -47H13Q35 -40 38 -20 40 -3 26 1Z" fill="url(#fold)"/><path d="M-36 -26l10 3M-37 -16l10 1M36 -26l-10 3M37 -16l-10 1" stroke="${dark}" stroke-width="3" stroke-linecap="round"/><path d="M-19 -13Q0 -5 19 -13M-13 -26Q0 -20 13 -26" fill="none" stroke="${dark}" stroke-width="1.600" stroke-linecap="round" opacity=".45"/><ellipse cx="-13" cy="-1" rx="10" ry="5.500" fill="${light}" stroke="${dark}" stroke-width="1.500"/><ellipse cx="13" cy="-1" rx="10" ry="5.500" fill="${light}" stroke="${dark}" stroke-width="1.500"/>
+  <g class="head"><path d="M-24 -66L-22 -88-6 -78H6L22 -88 24 -66Q33 -52 23 -43 13 -36 0 -36T-23 -43Q-33 -52-24 -66Z" fill="${fur}" stroke="${dark}" stroke-width="2" stroke-linejoin="round"/><path d="M-24 -66L-22 -88-6 -78H6L22 -88 24 -66Q33 -52 23 -43 13 -36 0 -36T-23 -43Q-33 -52-24 -66Z" fill="url(#fold)"/><path d="M-16 -2v3.500M-11 -2v3.500M11 -2v3.500M16 -2v3.500" stroke="${dark}" stroke-width="1.200" stroke-linecap="round"/><path d="M-18 -73v-8l7 5zM18 -73v-8l-7 5z" fill="#f0a3a0"/><path d="M0 -76v8M-6 -75l1 6M6 -75l-1 6M-27 -56l8 1M27 -56l-8 1" stroke="${dark}" stroke-width="2.500" stroke-linecap="round"/>
+  <path d="M-14 -39Q0 -31 14 -39" fill="none" stroke="${dark}" stroke-width="1.600" stroke-linecap="round" opacity=".5"/><ellipse cx="-6.500" cy="-48.500" rx="9" ry="7.500" fill="${light}"/><ellipse cx="6.500" cy="-48.500" rx="9" ry="7.500" fill="${light}"/><ellipse cx="-9" cy="-60" rx="4.500" ry="5" fill="${eyes}"/><ellipse cx="9" cy="-60" rx="4.500" ry="5" fill="${eyes}"/><path d="M-9 -64v8M9 -64v8" stroke="#141414" stroke-width="2.800" stroke-linecap="round"/><path d="M-3 -54h6l-3 3.500z" fill="#d9707a"/><path d="M0 -50q-3 4-6 1M0 -50q3 4 6 1" fill="none" stroke="#3a2a26" stroke-width="1.600" stroke-linecap="round"/><path d="M-12 -51l-15 -3M-12 -48l-15 2M12 -51l15 -3M12 -48l15 2" stroke="#fff" stroke-width="1.200" opacity=".8"/></g>`;
 // Stoliki po lądowaniu. Punkt 0,0 jest na środku blatu.
-const TABLE = '<path d="M0 2V42M-17 43H17" stroke="#4d2a12" stroke-width="7" stroke-linecap="round"/><rect x="-36" y="-3" width="72" height="8" rx="4" fill="#8a5226" stroke="#3a1c0b" stroke-width="2"/>';
-const APEROL = `${TABLE}<path d="M0 -24V-6M-12 -5H12" stroke="#fdf3dd" stroke-width="4" stroke-linecap="round"/><path d="M-20 -66H20Q21 -26 0 -23 -21 -26 -20 -66Z" fill="#fff" fill-opacity=".35" stroke="#fdf3dd" stroke-width="2.500"/><path d="M-19 -56H19Q18 -28 0 -26 -18 -28 -19 -56Z" fill="#ff7f24"/><rect x="-11" y="-54" width="11" height="11" rx="2" fill="#ffd0a0" opacity=".8" transform="rotate(12 -6 -48)"/><path d="M-4 -40L-12 -82" stroke="#d8323e" stroke-width="4" stroke-linecap="round"/><circle cx="18" cy="-64" r="11" fill="#ffb03a" stroke="#e0701a" stroke-width="2.500"/><path d="M18 -73v18M9 -64h18" stroke="#fff0c8" stroke-width="1.800"/>`;
-const MEAT = `${TABLE}<ellipse cy="-7" rx="33" ry="6" fill="#f4eee0" stroke="#b9ab92" stroke-width="1.500"/><path d="M15 -20L31 -32" stroke="#f7ecd6" stroke-width="7" stroke-linecap="round"/><circle cx="31" cy="-36" r="5" fill="#f7ecd6"/><circle cx="35" cy="-30" r="5" fill="#f7ecd6"/><path d="M-27 -14Q-30 -38 -6 -40 18 -40 20 -22 20 -9 0 -9 -24 -7 -27 -14Z" fill="#8c3a1f" stroke="#4d1c0e" stroke-width="2.500"/><path d="M-19 -26l9 -9M-9 -20l14 -14M4 -17l10 -10" stroke="#4d1c0e" stroke-width="3" stroke-linecap="round"/><path d="M-20 -8q5 -9 10 0z" fill="#4f9a4a"/><path d="M-14 -48q-6 -7 0 -14t0 -14M4 -50q-6 -7 0 -14t0 -14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/>`;
+const TABLE = (h) => `<path d="M0 2V${h}M-20 ${h}H20" stroke="#4d2a12" stroke-width="7" stroke-linecap="round"/><rect x="-36" y="-3" width="72" height="8" rx="4" fill="#8a5226" stroke="#3a1c0b" stroke-width="2"/>`;
+const APEROL = `${TABLE(84)}<g data-k="glass" transform="translate(0 -4) scale(.64)">${GLASS('drinkA')}</g>`;
+const MEAT = `${TABLE(73)}<g transform="translate(0 -1) scale(.86)"><ellipse cy="-7" rx="33" ry="6" fill="#f4eee0" stroke="#b9ab92" stroke-width="1.500"/><path d="M15 -20L31 -32" stroke="#f7ecd6" stroke-width="7" stroke-linecap="round"/><circle cx="31" cy="-36" r="5" fill="#f7ecd6"/><circle cx="35" cy="-30" r="5" fill="#f7ecd6"/><path d="M-27 -14Q-30 -38 -6 -40 18 -40 20 -22 20 -9 0 -9 -24 -7 -27 -14Z" fill="#8c3a1f" stroke="#4d1c0e" stroke-width="2.500"/><path d="M-19 -26l9 -9M-9 -20l14 -14M4 -17l10 -10" stroke="#4d1c0e" stroke-width="3" stroke-linecap="round"/><path d="M-20 -8q5 -9 10 0z" fill="#4f9a4a"/><path d="M-14 -48q-6 -7 0 -14t0 -14M4 -50q-6 -7 0 -14t0 -14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/></g>`;
 const MOUTH = (name, y, size) => `<ellipse data-k="${name}Mouth" cy="${y}" rx="${size}" ry="${size}" fill="#6d1a22" stroke="#3a0d12" stroke-width="1.500"/>`;
 // Krajobraz lotu. Lecicie w lewo, więc im dalej na trasie, tym mniejsze x. Lądowanie jest w punkcie LAND.
 const LAND = 4935, SEA = 3080, COAST = 4470;
@@ -1311,6 +1315,11 @@ const SHORE = {
     ${[-94, -14, 66].map((x) => `<path d="M${-LAND + x} 358v-62h72v62z" fill="#fbf6ea"/><path d="M${-LAND + x - 6} 298q30 -34 42 -92 12 58 42 92z" fill="#8c8782" stroke="#6c6762" stroke-width="2"/><circle cx="${-LAND + x + 36}" cy="203" r="6" fill="#fbf6ea"/><path d="M${-LAND + x + 25} 358v-32q11 -14 22 0v32z" fill="#6b4a30"/>`).join('')}
     <path d="M${-LAND + 196} 358l8 -210h30l8 210z" fill="#fbf6ea"/><path d="M${-LAND + 201} 250h36l2 40h-40z" fill="#b8323a"/><path d="M${-LAND + 202} 148v-24h34v24z" fill="#ffe08a"/><path d="M${-LAND + 197} 124l22 -20 22 20z" fill="#b8323a"/>`,
 };
+// Dalsza część miasta, którą mijacie w drodze do stolików.
+function street(to) {
+  const [from, roof, ...walls] = { BGY: [586, '#8f4a36', '#c98f6a', '#e0c79b', '#d9b98c'], AHO: [514, '#b0603f', '#e3b184', '#f2dfb8', '#e9c79a'], BRI: [578, '#c2714c', '#f5efe2', '#e9dfcb'] }[to] ?? [674, '#a4513c', '#f3dfb5', '#e8a87c', '#f0cf8a', '#e2a08a'];
+  return Array.from({ length: 9 }, (_, i) => house(LAND + from + i * 86, 80, 100 + Math.round(chance(i + 61) * 70), walls[i % walls.length], roof)).join('');
+}
 function landscape(to) {
   const wheel = [-2130, 215];
   return `<g data-k="far"><path d="M1500 360L900 270 420 330 -80 250 -560 322 -980 230 -1300 330V1400H1500z" fill="#16233a"/></g>
@@ -1321,7 +1330,7 @@ function landscape(to) {
       <g data-k="town1">${city(430, 13, 3, ['#1d2c49', '#26365a', '#1a2540', '#2b3c5e'])}<path d="M-860 356l26 -40h170l26 40z" fill="#31456c"/><ellipse cx="-749" cy="304" rx="122" ry="27" fill="#4a6190"/><path d="M-835 291q86 -56 172 0z" fill="#6880b0"/><path d="M-855 307h212" stroke="#ffe08a" stroke-width="4" stroke-dasharray="7 9"/>${label(749, 386, 'Katowice')}</g>
       <g data-k="town2">${city(1560, 6, 21, ['#33294c', '#40335c', '#2c2442'])}${city(2190, 3, 33, ['#33294c', '#40335c'])}<path d="M-1990 356V210l16 -110 16 110v146z" fill="#594a78"/><path d="M-1958 356V270l45 -26 45 26v86z" fill="#4a3d66"/><circle cx="${wheel[0]}" cy="${wheel[1]}" r="82" fill="none" stroke="#c8506a" stroke-width="6"/><path data-k="wheel" d="M-82 0H82M0 -82V82M-58 -58 58 58M58 -58-58 58" stroke="#c8506a" stroke-width="3"/><path d="M${wheel[0]} ${wheel[1]}l-46 142M${wheel[0]} ${wheel[1]}l46 142" stroke="#8c3a52" stroke-width="7"/>${label(1974, 386, 'Wiedeń')}</g>
       <g data-k="alps">${[[2430, 200], [2570, 255], [2730, 285], [2880, 235], [3000, 170]].map(([x, h], i) => `<path d="M${-x - 150} 358L${-x} ${358 - h}L${-x + 150} 358z" fill="${i % 2 ? '#3d4c70' : '#4a5a80'}"/><path d="M${-x} ${358 - h}l-42 ${(h * .28).toFixed(0)} 20 -9 14 15 16 -17 14 11 20 0z" fill="#eef3fb"/>`).join('')}${label(2730, 386, 'Alpy')}</g>
-      <g data-k="shore">${(SHORE[to] ?? SHORE.NAP)()}<path d="M${-COAST + 30} 430Q${-COAST - 90} 352 ${-COAST - 230} 350H${-LAND - 1500}V1400H${-COAST + 30}z" fill="#d9b779"/><path d="M${-COAST - 210} 362H${-LAND - 1500}" stroke="#b98f52" stroke-width="5" stroke-dasharray="26 18"/>${to === 'BGY' ? tree(LAND - 215, 130) + tree(LAND + 215, 140) : palm(LAND - 205) + palm(LAND + 215)}${tree(LAND + 330, 150)}${tree(LAND + 372, 120)}</g>
+      <g data-k="shore">${(SHORE[to] ?? SHORE.NAP)()}${street(to)}<path d="M${-COAST + 30} 430Q${-COAST - 90} 352 ${-COAST - 230} 350H${-LAND - 1500}V1400H${-COAST + 30}z" fill="#d9b779"/><path d="M${-COAST - 210} 362H${-LAND - 1500}" stroke="#b98f52" stroke-width="5" stroke-dasharray="26 18"/>${to === 'BGY' ? tree(LAND - 215, 130) + tree(LAND + 215, 140) : palm(LAND - 205) + palm(LAND + 215)}${tree(LAND + 330, 150)}${tree(LAND + 372, 120)}${tree(LAND + 742, 135)}</g>
     </g><g data-k="clouds" fill="#dfe6f5" opacity=".28">${Array.from({ length: 9 }, (_, i) => `<path transform="translate(${-500 - i * 330} ${(-330 + chance(i + 3) * 200).toFixed(0)}) scale(${(.7 + chance(i + 13) * .7).toFixed(2)})" d="M-80 20q-24 -34 16 -40 14 -38 54 -22 34 -26 56 8 42 0 34 54z"/>`).join('')}</g>`;
 }
 
@@ -1344,14 +1353,27 @@ function showMarkup(to, crew) {
       <g data-k="sealA"><path d="M0 -4Q-27 -4-27 22T0 48L-6 34 5 22-5 10Z" fill="#8c1c2c"/></g><g data-k="sealB"><path d="M0 -4Q27 -4 27 22T0 48L-6 34 5 22-5 10Z" fill="#a52a3c"/></g></g>
     <g data-k="ride"><g data-k="broom"><path d="M${crew ? -290 : -222} 8Q-60 -10 120 0" fill="none" stroke="#3a1c0b" stroke-width="15" stroke-linecap="round"/><path d="M${crew ? -290 : -222} 6Q-60 -13 120 -3" fill="none" stroke="#8a5226" stroke-width="7" stroke-linecap="round"/>
       <path d="M112 -12Q160 -42 226 -30L212 -14 230 -4 214 8 228 24Q160 34 112 12Z" fill="#b57a35" stroke="#4d2a0e" stroke-width="3" stroke-linejoin="round"/><path d="M126 -6 208 -20M128 0H214M126 6 206 16" stroke="#6e431a" stroke-width="2.500"/><path d="M112 -14V14M121 -17V17" stroke="#e7bd5c" stroke-width="5"/><text data-k="brand" x="${crew ? -288 : -222}" y="${crew ? 36 : -14}" font-size="18" fill="#f4d98d">Nimbus 2000</text></g>
-      <g data-k="her">${HER}${ARMS.herWand}</g><g data-k="him">${HIM}${crew ? '<g class="head">' + MOUTH('him', -138, 7) + '</g>' : ''}${ARMS.himWand}</g>${crew ? `<g data-k="kid">${KID}<g class="head">${MOUTH('kid', -129, 6.5)}</g>${ARMS.kidFree}${ARMS.kidWand}</g>` : ''}<g data-k="himHug">${ARMS.himFree}</g><g data-k="herHug">${ARMS.herFree}</g>${crew ? `<g data-k="grey">${CAT('grey', '#8d949e', '#565d68', '#e6e9ed', '#c9d94f')}<g class="head">${MOUTH('grey', -46, 3.5)}</g></g><g data-k="ginger">${CAT('ginger', '#e58a35', '#a9551a', '#fdebd2', '#7fc06a')}<g class="head">${MOUTH('ginger', -46, 3.5)}</g></g>` : ''}<g data-k="aperol">${APEROL}</g><g data-k="meat">${MEAT}</g></g>
+      <g data-k="aperol">${APEROL}</g><g data-k="meat">${MEAT}</g>
+      <g data-k="her">${HER}${ARMS.herWand}</g><g data-k="him">${HIM}<g class="head">${MOUTH('him', -138, 7)}</g>${ARMS.himWand}</g>${crew ? `<g data-k="kid">${KID}<g class="head">${MOUTH('kid', -129, 6.5)}</g>${ARMS.kidFree}${ARMS.kidWand}</g>` : ''}<g data-k="himHug">${ARMS.himFree}</g><g data-k="herHug">${ARMS.herFree}</g>${crew ? `<g data-k="grey">${CAT('grey', '#8d949e', '#565d68', '#e6e9ed', '#c9d94f')}<g class="head">${MOUTH('grey', -46, 3.5)}</g></g><g data-k="ginger">${CAT('ginger', '#e58a35', '#a9551a', '#fdebd2', '#7fc06a')}<g class="head">${MOUTH('ginger', -46, 3.5)}</g></g>` : ''}</g>
     <text data-k="spell" text-anchor="middle" font-size="52" font-weight="700" fill="#ffe7a3">Alohomora!</text><text data-k="call" text-anchor="middle" font-size="42" font-weight="700" fill="#ffe7a3">Accio Nimbus 2000!</text>${[['sayHim', 'Będzie mięsko!', 1], ['sayHer', 'Lecimy, Aperolku!', -1]].map(([k, text, side]) => `<g data-k="${k}"><path d="M-122 -62h244q14 0 14 14v44q0 14-14 14H${side > 0 ? 22 : 2}L${side * 6} 34 ${side > 0 ? -2 : -22} 10H-122q-14 0-14 -14v-44q0 -14 14 -14z" fill="#fdf3dd" stroke="#3a1c0b" stroke-width="3" stroke-linejoin="round"/><text y="-17" text-anchor="middle" font-size="27" font-weight="700" fill="#2a1607">${text}</text></g>`).join('')}${crew ? `<g data-k="chant"><path d="M-122 -62h244q14 0 14 14v44q0 14-14 14H54L42 34 30 10H-22L-34 66 -46 10H-122q-14 0-14 -14v-44q0 -14 14 -14z" fill="#fdf3dd" stroke="#3a1c0b" stroke-width="3" stroke-linejoin="round"/><g data-k="chantText"><text y="9" text-anchor="middle" font-size="29" font-weight="700" fill="#8c1c2c">Mięsko! Mięsko!</text></g></g><g data-k="meow"><path d="M-30 -50H30q10 0 10 10V-2q0 10-10 10H10L2 22 -6 8H-30q-10 0-10 -10v-38q0 -10 10 -10z" fill="#fdf3dd" stroke="#3a1c0b" stroke-width="2.500" stroke-linejoin="round"/><g text-anchor="middle" font-size="19" font-weight="700" fill="#2a1607"><text y="-26">Meow,</text><text y="-5">meow!</text></g></g>` : ''}<text data-k="bye" text-anchor="middle" font-size="46" font-weight="700" fill="#fff6dc" stroke="#4a2140" stroke-width="7" stroke-linejoin="round" paint-order="stroke">Benvenuti!<tspan data-k="place" x="0" dy="44" font-size="32"></tspan></text></svg>`;
 }
 
 const clamp = (v) => Math.min(1, Math.max(0, v)), ease = (v) => v * v * v * (v * (v * 6 - 15) + 10), part = (t, a, b) => ease(clamp((t - a) / (b - a))), mix = (a, b, p) => a + (b - a) * p;
 // Ustawienie [stojąc, na miotle]. Z dzieckiem dorośli stoją po bokach i je obejmują: on lewą ręką, ona prawą.
-const PAIR = { her: [-122, -52], him: [122, 72], shift: 0, aperol: -48, meat: 48 };
-const CREW = { her: [117, 114], him: [-117, 2], shift: 30, aperol: 152, meat: -54 };
+// dine: miejsca przy stolikach, na końcu.
+const PAIR = { her: [-122, -52], him: [122, 72], shift: 0, dine: { her: -140, aperol: -78, him: 48, meat: 138 } };
+const CREW = { her: [117, 114], him: [-117, 2], shift: 30, dine: { her: 108, aperol: 170, him: -142, meat: -52, kid: 30, ginger: -186, grey: 72 } };
+// Spacer do stolików: droga świata za postaciami i chwila, w której każdy zaczyna jeść lub pić.
+const STROLL = 460, STROLL_AT = 29, STROLL_FOR = 3.6, MEAL = { him: 33.3, kid: 33.7, her: 33.2 }, BITE = 2.7;
+function strolled(t) {
+  const a = t - STROLL_AT, T = STROLL_FOR, r = .5;
+  return STROLL * (a <= 0 ? 0 : a < r ? a * a / 2 / r : a < T - r ? a - r / 2 : a < T ? T - r - (T - a) ** 2 / 2 / r : T - r) / (T - r);
+}
+// Jeden kęs lub łyk: up = ręka przy ustach, food = jedzenie na widelcu, chew = gryzienie.
+function meal(name, t) {
+  const a = t - MEAL[name], u = a < 0 ? 0 : a / BITE % 1, go = part(a, -.8, 0);
+  return { go, near: a >= 0, turn: Math.max(0, Math.floor(a / BITE)) + (u > .5 ? 1 : 0), up: a < 0 ? 0 : part(u, .12, .4) * (1 - part(u, .66, .94)), food: a >= 0 && u < .5, open: a < 0 ? 0 : bump(u, .3, .54), chew: a < 0 ? 0 : bump(u, .54, .98) };
+}
 // Droga kamery: płynny start, równy lot i łagodne hamowanie przed lądowaniem.
 function flown(t) {
   const a = t - 12, b = t - 23.5;
@@ -1385,14 +1407,16 @@ function drawShow(k, t) {
   put('sealA', -crack * 60, crack * crack * 190, -crack * 90); put('sealB', crack * 60, crack * crack * 190, crack * 90);
   see('sealA', 1 - crack); see('sealB', 1 - crack);
   // Postacie: wchodzą, celują w list, podnoszą różdżki, uginają kolana i wskakują na miotłę.
-  const walk = clamp((t + 1) / 2.2), enter = walk < .75 ? walk * 8 / 7 : 6 / 7 + (1 - (1 - (walk - .75) * 4) ** 2) / 7, stride = 1 - part(t, .75, 1.25);
+  const walk = clamp((t + 1) / 2.2), enter = walk < .75 ? walk * 8 / 7 : 6 / 7 + (1 - (1 - (walk - .75) * 4) ** 2) / 7, roam = part(t, STROLL_AT - .1, STROLL_AT + .35) * (1 - part(t, STROLL_AT + STROLL_FOR - .4, STROLL_AT + STROLL_FOR)), stride = 1 - part(t, .75, 1.25) + roam;
+  const dine = part(t, STROLL_AT, STROLL_AT + STROLL_FOR), pan = strolled(t), away = part(t, 29.8, 30.2);
   const down = part(t, 25.9, 27.1), sit = part(t, 10.75, 11.95) * (1 - down), leap = Math.sin(sit * Math.PI), hop = leap * (k.kid ? 20 : 95);
   const dip = bump(t, 10.25, 10.95) + bump(t, 26.85, 27.5) * .8, crouch = dip * 12;
   const crew = Boolean(k.kid), spot = crew ? CREW : PAIR, side = crew ? -1 : 1;
   const pulse = (from, to) => part(t, from, from + .4) * (1 - part(t, to - .4, to)), chant = crew ? pulse(16.8, 20.3) : 0, beat = Math.abs(Math.sin((t - 16.8) * Math.PI / .8));
   const people = { her: [mix(-420 * side, spot.her[0], enter), spot.her[1], 262, 166, 0], him: [mix(420 * side, spot.him[0], enter), spot.him[1], 256, 164, 1.9] };
   if (crew) people.kid = [mix(-300, 0, enter), -98, 279, 164, 3.4];
-  const at = {};
+  for (const name in people) people[name][0] = mix(people[name][0], spot.dine[name], dine);
+  const at = {}, eat = { him: meal('him', t), her: meal('her', t), kid: meal('kid', t) };
   const lifted = crew ? part(t, 16.4, 17.3) * (1 - part(t, 20, 20.9)) : 0, whole = sit;
   for (const [name, [x, seat, floor, high, late]] of Object.entries(people)) {
     // Dziecko skacze wyżej, więc potrzebuje więcej czasu.
@@ -1410,16 +1434,20 @@ function drawShow(k, t) {
     });
     // Ręka z różdżką: ruszają kolejno bark, łokieć i nadgarstek. Przy zaklęciu jest krótki zamach.
     const out = name === 'her' ? -1 : 1, hush = late * .035;
-    const raise = (d) => part(t, 1.2 + d + hush, 1.95 + d + hush), again = (d) => part(t, 7.05 + d + hush, 7.75 + d + hush), rest = (d) => part(t, 10.65 + d, 11.6 + d) * (1 - down);
-    const flick = bump(t, 1.95, 2.75) + bump(t, 7.75, 8.55), wave = Math.sin(t * 2.6 + late) * 2.5 * raise(0) * (1 - sit), swing = Math.sin(pace) * 16 * stride;
+    const raise = (d) => part(t, 1.2 + d + hush, 1.95 + d + hush), again = (d) => part(t, 7.05 + d + hush, 7.75 + d + hush), rest = (d) => part(t, 10.65 + d, 11.6 + d) * (1 - down) + part(t, 28.7 + d, 29.6 + d);
+    const flick = bump(t, 1.95, 2.75) + bump(t, 7.75, 8.55), wave = Math.sin(t * 2.6 + late) * 2.5 * raise(0) * (1 - rest(0)), swing = Math.sin(pace) * 16 * stride;
     const [u1, u2, f1, f2] = kid ? [160, 166, 184, 178] : [122, 146, 186, 176];
     const upper = mix(mix(mix(9, u1, raise(0)), u2, again(0)), 9, rest(0)) + wave + swing * out, fore = mix(mix(mix(2, f1, raise(.12)), f2, again(.12)), 5, rest(.08)) + wave * 1.6 + swing * out * .6 - flick * 16;
     const wrist = fore + flick * 26, u = mix(upper, kid ? 160 : 150 + beat * 8, lifted * (name === 'her' ? 0 : 1)), f = mix(fore, 164 + beat * 20, lifted * (name === 'her' ? 0 : 1));
-    pose(k, name + 'Wand', body.wand, body.bones, out * u, out * f, out * mix(wrist, f, name === 'her' ? 0 : lifted), out);
+    // Przy stoliku ręka wędruje między blatem a ustami.
+    const { go, up } = eat[name], [tu, tf, th, mu, mf, mh] = kid ? [5, 60, 45, -29, 195, 197] : [0, 22, 24, 0, 229, 188], dines = name !== 'him';
+    const meet = (from, table, mouth) => dines ? mix(from, mix(table, mouth, up), go) : from;
+    pose(k, name + 'Wand', body.wand, body.bones, out * meet(u, tu, mu), out * meet(f, tf, mf), out * meet(mix(wrist, f, name === 'her' ? 0 : lifted), th, mh), out);
+    if (name === 'her') k.sip.setAttribute('transform', `translate(0 8) scale(${out} 1) rotate(${(-out * meet(wrist, th, mh)).toFixed(1)})`);
     if (kid) { const [x0, y0] = body.free; reach(k, 'kidFree', body.free, body.bones, [x0 + 8 + swing * .5, y0 + 66 + idle], 1, undefined, -1); }
   }
   // Wolne ręce dorosłych: przy dziecku dłoń leży na jego ramieniu i podąża za nim.
-  const hug = crew ? part(t, 1, 1.75) * (1 - part(t, 10.35, 10.85)) + part(t, 27.2, 28) : 0;
+  const hug = crew ? part(t, 1, 1.75) * (1 - part(t, 10.35, 10.85)) + part(t, 27.2, 28) * (1 - part(t, 28.6, 29.2)) : 0;
   for (const [name, s] of [['him', 1], ['her', -1]]) {
     const { free, bones } = BODY[name], [bx, by, turn] = at[name], [x0, y0] = free, hang = [x0 + s * 9 + Math.sin(t * 8.5 + people[name][4] + 3) * 9 * stride, y0 + bones[0] + bones[1] - 3];
     let target = hang, hand;
@@ -1429,24 +1457,33 @@ function drawShow(k, t) {
       hand = mix(-s * 4, -s * 50 - turn, hug);
     }
     put(name + 'Hug', ...at[name]);
-    reach(k, name + 'Free', free, bones, target, s, hand, s * (hug > .4 ? 1 : -1));
+    const { go, up } = eat[name];
+    if (name === 'him' && go > 0) {
+      const [u, f] = [7.4, -20.4];
+      pose(k, 'himFree', free, bones, mix(u, mix(-5, 20, up), go), mix(f, mix(-56, -203, up), go), mix(f, mix(-22, -201, up), go), -1);
+    } else reach(k, name + 'Free', free, bones, target, s, hand, s * (hug > .4 ? 1 : -1));
   }
+  // Różdżki są schowane na czas spaceru, a potem w dłoniach jest widelec albo kieliszek.
+  for (const rod of k.svg.querySelectorAll('.rod')) rod.style.opacity = 1 - away;
+  for (const name of crew ? ['him', 'kid'] : ['him']) { see(name + 'Fork', eat[name].near ? 1 : 0); see(name + 'Bite', eat[name].food ? 1 : 0); }
+  see('himFist', eat.him.go > .4 ? 1 : 0); see('himOpen', eat.him.go > .4 ? 0 : 1); see('sip', eat.her.near ? 1 : 0); see('glass', eat.her.near ? 0 : 1);
+  const left = 1 - clamp((t - MEAL.her) / (BITE * 2.4)) * .55; for (const name of ['drinkA', 'drinkB']) k[name].setAttribute('transform', `translate(0 -26) scale(${mix(.72, 1, left).toFixed(3)} ${left.toFixed(3)}) translate(0 26)`);
   if (crew) {
     const wag = Math.sin(t * 2.4) * 9;
     // Dziecko i szary kot przelatują wysokim łukiem nad głowami, bo siadają z przodu.
-    for (const [name, from, stand, seat, a, b, c, d, high] of [['ginger', -520, -199, -222, 10.8, 11.8, 26, 27.1, 90], ['grey', 520, 199, -166, 11, 12.8, 25.1, 26.8, 300]]) {
+    for (const [name, from, stand, seat, a, b, c, d, high] of [['ginger', -520, -194, -234, 10.8, 11.8, 26, 27.1, 90], ['grey', 520, 194, -168, 11, 12.8, 25.1, 26.8, 300]]) {
       const on = part(t, a, b) * (1 - part(t, c, d));
-      put(name, mix(mix(from, stand, enter), seat, on), mix(347, 163, on) - Math.sin(on * Math.PI) * high - Math.abs(Math.sin(t * 9 + stand)) * 6 * stride, 0, mix(1, .86, on));
-      k[`${name}Tail`].setAttribute('transform', `translate(${name === 'ginger' ? 12 : -12} -5) scale(${name === 'ginger' ? .8 : -.8} .8) rotate(${(name === 'ginger' ? wag : -wag).toFixed(1)})`);
+      put(name, mix(mix(mix(from, stand, enter), seat, on), spot.dine[name], dine), mix(mix(347, 163, on), 396, dine) - Math.sin(on * Math.PI) * high - Math.abs(Math.sin(t * 9 + stand)) * 6 * stride, 0, mix(1, .86, on));
+      k[`${name}Tail`].setAttribute('transform', `translate(${name === 'ginger' ? 26 : -26} -5) scale(${name === 'ginger' ? .8 : -.8} .8) rotate(${(name === 'ginger' ? wag : -wag).toFixed(1)})`);
     }
   }
   const glow = part(t, 2.1, 2.4) * (1 - part(t, 3.2, 3.8)) + part(t, 7.7, 8) * (1 - part(t, 10.5, 11));
   for (const tip of k.svg.querySelectorAll('.tip')) tip.setAttribute('r', (4 + glow * 8 + Math.sin(t * 30) * glow * 2).toFixed(1));
   const fly = part(t, 9.5, 10.7);
-  put('broom', mix(700, spot.shift, fly), mix(mix(-260, 158, fly) + Math.sin(t * 3) * 4 * (1 - sit) * (1 - down), 338, down), mix(-24, 0, fly), crew ? mix(.82, 1, sit) : 1); see('broom', t > 9.4 ? 1 : 0);
+  put('broom', mix(700, spot.shift, fly) + pan, mix(mix(-260, 158, fly) + Math.sin(t * 3) * 4 * (1 - sit) * (1 - down), 338, down), mix(-24, 0, fly), crew ? mix(.82, 1, sit) : 1); see('broom', t > 9.4 ? 1 : 0);
   see('brand', 1 - part(t, 25.6, 26.2));
   // Lot: wznoszenie, kołysanie nad krajobrazem i zejście na brzeg.
-  const climb = part(t, 11.9, 14.4) * (1 - part(t, 23.3, 26)), cam = flown(t), air = climb;
+  const climb = part(t, 11.9, 14.4) * (1 - part(t, 23.3, 26)), cam = flown(t) + pan, air = climb;
   const ry = mix(120, -45, climb) + Math.sin(t * 1.3) * 14 * air, rx = Math.sin(t * .8) * 16 * air, size = mix(crew ? mix(1, .84, sit) : 1, .74, climb);
   const tilt = 9 * Math.sin(Math.PI * part(t, 11.9, 14.6)) - 8 * Math.sin(Math.PI * part(t, 23.2, 26)) + Math.sin(t * 1.3 + 1) * 2 * air;
   k.ride.setAttribute('transform', `translate(${rx.toFixed(2)} ${ry.toFixed(2)}) rotate(${tilt.toFixed(2)}) scale(${size.toFixed(4)}) translate(0 -120)`);
@@ -1460,10 +1497,13 @@ function drawShow(k, t) {
   k.wheel.setAttribute('transform', `translate(-2130 215) rotate(${(t * 14).toFixed(1)})`);
   // Świt nad morzem.
   const dawn = part(t, 19.8, 25); see('dawn', dawn); see('moon', 1 - part(t, 20, 22.5)); slide('sun', 130, mix(420, 95, part(t, 20.5, 26.5)));
+  const mouth = (name, y, v) => { see(name + 'Mouth', v > .02 ? 1 : 0); k[name + 'Mouth'].setAttribute('transform', `translate(0 ${y}) scale(1 ${Math.max(.05, v).toFixed(2)}) translate(0 ${-y})`); };
+  // Otwarcie ust do kęsa i gryzienie.
+  const munch = (name) => eat[name].open * .9 + eat[name].chew * (.12 + .3 * Math.abs(Math.sin(t * 9)));
+  mouth('him', -138, chant * (.25 + beat * .75) + munch('him'));
   if (crew) {
     const meow = pulse(17.6, 20) + pulse(21.2, 23.6), purr = Math.abs(Math.sin((t - 17.6) * Math.PI / .7));
-    const mouth = (name, y, v) => { see(name + 'Mouth', v > .02 ? 1 : 0); k[name + 'Mouth'].setAttribute('transform', `translate(0 ${y}) scale(1 ${Math.max(.05, v).toFixed(2)}) translate(0 ${-y})`); };
-    mouth('him', -138, chant * (.25 + beat * .75)); mouth('kid', -129, chant * (.25 + beat * .75)); mouth('grey', -46, meow * purr); mouth('ginger', -46, meow * (1 - purr));
+    mouth('kid', -129, chant * (.25 + beat * .75) + munch('kid')); mouth('grey', -46, meow * purr); mouth('ginger', -46, meow * (1 - purr));
     put('chant', rx - 38, ry - 178, 0, mix(.5, 1, chant)); see('chant', chant); put('chantText', 0, -28, 0, 1 + beat * .1);
     put('meow', rx - 160, ry - 48, Math.sin(t * 6) * 2, mix(.5, 1, meow)); see('meow', meow);
   }
@@ -1471,12 +1511,13 @@ function drawShow(k, t) {
   const cheer = part(t, 11.9, 12.8) * (1 - part(t, 25, 25.8));
   for (const [name, neck] of [['her', -114], ['him', -120], ['kid', -112], ['ginger', -42], ['grey', -42]]) {
     if (!k[name]) continue;
-    const turn = `rotate(${(Math.sin(t * 4.6) * 9 * cheer).toFixed(1)} 0 ${neck})${BODY[name] ? ` translate(0 ${neck}) scale(${BODY[name].head}) translate(0 ${-neck})` : ''}`;
+    const turn = `rotate(${(Math.sin(t * 4.6) * 9 * cheer + (eat[name] ? Math.sin(t * 9) * 1.2 * eat[name].chew : 0)).toFixed(1)} 0 ${neck})${BODY[name] ? ` translate(0 ${neck}) scale(${BODY[name].head}) translate(0 ${-neck})` : ''}`;
     for (const h of k[name].querySelectorAll('.head')) h.setAttribute('transform', turn);
-    const blink = (t + neck) % 3.7; for (const lid of k[name].querySelectorAll('.lid')) lid.style.opacity = blink > 0 && blink < .14 || blink < 0 && blink > -.14 ? 1 : 0;
+    const blink = (t + neck) % 3.7; for (const lid of k[name].querySelectorAll('.lid')) lid.style.opacity = blink > 0 && blink < .14 || blink < 0 && blink > -.14 || name === 'her' && eat.her.up > .9 ? 1 : 0;
     for (const j of k[name].querySelectorAll('.joy')) j.style.opacity = cheer * (name === 'her' ? 1 : 1 - chant);
   }
-  for (const name of ['aperol', 'meat']) { const serve = part(t, 27.4, 28); put(name, spot[name], 352, 0, mix(.4, 1, serve)); see(name, serve); }
+  // Stoliki stoją dalej na promenadzie i wchodzą w kadr razem z krajobrazem.
+  for (const [name, y] of [['aperol', 263], ['meat', 274]]) { put(name, spot.dine[name] + pan - STROLL, y); see(name, part(t, 25.9, 26.6)); }
   for (const [name, from, x] of crew ? [['sayHim', 14.1, -20], ['sayHer', 20.4, 70]] : [['sayHim', 15, 70], ['sayHer', 17.7, -70]]) {
     const show = part(t, from, from + .45) * (1 - part(t, from + 2.2, from + 2.6));
     put(name, rx + x, ry - 178, 0, mix(.5, 1, show)); see(name, show);
@@ -1577,6 +1618,8 @@ function playShow(to, trip) {
     [22.6, () => whoosh(3.4, 700, 240, .11)],
     [27, () => { burst(-150, -60, 60, 7); burst(150, -60, 60, 7); chime([523, 659, 784, 1047, 1319, 1568], .1, .12, 2); }],
     [28.2, () => { burst(0, -120, 70, 8); chime([784, 1047, 1319], .12, .08, 1.6); }],
+    [MEAL.her, () => chime([1568, 2093], .07, .05, .7)],
+    ...['him', ...(crew ? ['kid'] : [])].flatMap((name) => [0, 1].map((i) => [MEAL[name] + BITE * (i + .5), () => whoosh(.14, 1100, 500, .07)])),
     ...(crew ? [[17.7, 640], [18.4, 520], [21.3, 640], [22, 520]].map(([at, pitch]) => [at, () => meowSound(pitch)]) : []),
   ].sort((a, b) => a[0] - b[0]);
   const close = () => {
