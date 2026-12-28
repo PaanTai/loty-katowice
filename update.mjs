@@ -21,6 +21,8 @@ const LIMITS = { ideal: 120, max: 160 };
 const TRIPS = [
   // Lotnisko Bergamo, około 50 km od Mediolanu.
   { name: 'Mediolan', to: 'BGY', currency: 'EUR', people: 2, out: '2027-02-09', backFrom: '2027-02-12', backTo: '2027-02-12' },
+  // Kolejny wyjazd do tego samego miasta ma własne id: kod lotniska i dopisek.
+  { id: 'BGY-2', name: 'Mediolan', to: 'BGY', currency: 'EUR', people: 2, out: '2027-02-28', backFrom: '2027-03-02', backTo: '2027-03-02' },
   { name: 'Sardynia', to: 'AHO', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25' },
   // Wizz Air odrzuca automatyczne zapytania, więc jego lot jest wpisany ręcznie, z datą sprawdzenia.
   { name: 'Neapol', to: 'NAP', currency: 'EUR', out: '2027-04-17', outTo: '2027-04-18', backFrom: '2027-04-23', backTo: '2027-04-25',
@@ -160,7 +162,7 @@ const shiftDay = (day, n) => {
   return d.toISOString().slice(0, 10);
 };
 const today = new Date().toLocaleDateString('sv-SE');
-const trips = TRIPS.map((t) => ({ outTo: t.out, people: PEOPLE, ...t })).filter((t) => t.outTo >= today).map((t) => {
+const trips = TRIPS.map((t) => ({ id: t.to, outTo: t.out, people: PEOPLE, ...t })).filter((t) => t.outTo >= today).map((t) => {
   const days = [];
   for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
     if (d > t.outTo) days.push(d);
@@ -175,8 +177,9 @@ for (const key of returnMonths) {
 }
 // Wyloty na trasach, których nie ma na głównej liście (np. Neapol).
 const tripFlights = [];
-for (const t of trips.filter((t) => !routes.includes(t.to))) {
-  tripFlights.push(...await fetchMonth(ORIGIN, t.to, t.out.slice(0, 7), previous?.tripFlights ?? []));
+for (const key of new Set(trips.filter((t) => !routes.includes(t.to)).map((t) => `${t.to}|${t.out.slice(0, 7)}`))) {
+  const [to, month] = key.split('|');
+  tripFlights.push(...await fetchMonth(ORIGIN, to, month, previous?.tripFlights ?? []));
 }
 
 // Kursy walut krajów docelowych. Gdy NBP nie odpowie, zostaje poprzedni kurs ze swoją datą.
@@ -224,9 +227,9 @@ async function pastYear(place, from, until, year) {
 }
 const weather = {};
 for (const t of TRIPS.filter((t) => PLACES[t.to] && t.backTo >= today)) {
-  const place = PLACES[t.to], old = previous?.weather?.[t.to];
+  const id = t.id ?? t.to, place = PLACES[t.to], old = previous?.weather?.[id];
   const same = old?.from === t.out && old?.until === t.backTo;
-  const w = weather[t.to] = same ? { ...old } : { name: t.name, city: place.city, from: t.out, until: t.backTo };
+  const w = weather[id] = same ? { ...old } : { name: t.name, city: place.city, from: t.out, until: t.backTo };
   try {
     // Po jednym roku, od najnowszego, bo serwis odrzuca wiele zapytań naraz. Po błędzie następna próba zaczyna od brakującego.
     const missing = CLIMATE_YEARS - (w.years?.length ?? 0);
@@ -264,11 +267,15 @@ if (process.env.NTFY_TOPIC) try {
       m.message?.match(/\[(KUPIONE|COFNIJ) ([A-Z]{3}) (\d{4}-\d\d-\d\d) (\d{4}-\d\d-\d\d)\]/) ?? [];
     if (!verb) continue;
     done.add(m.id);
-    if (verb === 'COFNIJ') { delete bought[to]; continue; }
+    if (verb === 'COFNIJ') {
+      const id = Object.keys(bought).find((k) => k.slice(0, 3) === to && bought[k].out.departure.startsWith(outDay) && bought[k].back.departure.startsWith(backDay));
+      delete bought[id];
+      continue;
+    }
     const trip = trips.find((t) => t.to === to && outDay >= t.out && outDay <= t.outTo && t.days.includes(backDay));
     const out = [...flights, ...tripFlights].find((f) => f.to === to && f.departure.startsWith(outDay));
     const back = returns.find((f) => f.from === to && f.departure.startsWith(backDay));
-    if (trip && out && back) bought[to] = { name: trip.name, people: trip.people, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
+    if (trip && out && back) bought[trip.id] = { name: trip.name, people: trip.people, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
   }
   commandIds = [...done].slice(-100);
 } catch (err) {
@@ -283,7 +290,7 @@ const fmtLeg = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)} o ${d.slice(11, 16)}`;
 for (const b of Object.values(bought)) {
   for (const [kind, label] of [['out', 'Wylot'], ['back', 'Powrót']]) {
     // Gdy przewoźnik zmieni godzinę, a lot jest jeszcze w sprzedaży, bierzemy nową.
-    const code = Object.keys(bought).find((k) => bought[k] === b);
+    const code = Object.keys(bought).find((k) => bought[k] === b).slice(0, 3);
     const live = (kind === 'out' ? [...flights, ...tripFlights] : returns)
       .find((f) => (kind === 'out' ? f.to : f.from) === code && f.departure.slice(0, 10) === b[kind].departure.slice(0, 10));
     if (live) Object.assign(b[kind], { departure: live.departure, arrival: live.arrival });
@@ -329,11 +336,13 @@ for (const t of trips) {
     if (log.at(-1)?.[1] !== f.price) history[key] = [...log, [now, f.price]];
   }
   for (const [key, log] of Object.entries(history)) {
-    const mine = key.startsWith(`${ORIGIN}-${t.to}|`) || key.startsWith(`${t.to}-${ORIGIN}|`);
+    // Tylko dni tego wyjazdu, bo do tego samego miasta mogą być dwa.
+    const [route, day] = key.split('|');
+    const mine = route === `${ORIGIN}-${t.to}` && day >= t.out && day <= t.outTo || route === `${t.to}-${ORIGIN}` && t.days.includes(day);
     if (mine && !errors.length && !seen.has(key) && log.at(-1)[1] != null) history[key] = [...log, [now, null]];
   }
   for (const f of [...outs, ...backs]) {
-    if (f.price > TARGET_PRICE || bought[t.to]) continue;
+    if (f.price > TARGET_PRICE || bought[t.id]) continue;
     const key = `${f.from ?? ORIGIN}-${f.to}|${f.departure.slice(0, 10)}`;
     targets[key] = true;
     if (!previous?.targets?.[key]) {
@@ -346,7 +355,7 @@ for (const t of trips) {
       const key = `${t.to}|${out.departure.slice(0, 10)}|${back.departure.slice(0, 10)}`;
       const total = Math.round((out.price + back.price) * 100) / 100;
       const ref = refs[key];
-      if (bought[t.to]) {
+      if (bought[t.id]) {
         refs[key] = total;
       } else if (ref != null && total <= ref - MIN_DROP) {
         drops.push(`${t.name} ${shortDay(out.departure)} – ${shortDay(back.departure)}: ${zl(total)} za osobę ` +
