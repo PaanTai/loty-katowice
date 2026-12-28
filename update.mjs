@@ -94,6 +94,7 @@ function upcomingMonths() {
 }
 
 const previous = await loadPrevious();
+const template = (await readFile(TEMPLATE_FILE, 'utf8')).replaceAll('\r', '');
 const oldFlights = previous?.flights ?? [];
 const errors = [];
 
@@ -101,6 +102,61 @@ const months = upcomingMonths();
 // Minuta zapasu, bo uruchomienia nie są co do sekundy.
 const full = !previous?.fullAttemptAt || previous.months.join() !== months.join() ||
   Date.now() - new Date(previous.fullAttemptAt) > (FULL_EVERY_MINUTES - 1) * 60e3;
+
+const shiftDay = (day, n) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const today = new Date().toLocaleDateString('sv-SE');
+
+// Polecenia ze strony ("Kupione" i plusik przy terminach) przychodzą prywatnym kanałem ntfy jako wiadomości z kodem.
+let commands = [], commandIds;
+if (process.env.NTFY_TOPIC) try {
+  const res = await fetch(`https://ntfy.sh/${process.env.NTFY_TOPIC}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const messages = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((m) => m.event === 'message' && m.time * 1000 > Date.now() - 12 * 3600e3);
+  const done = new Set(previous?.commandIds ?? []);
+  for (const m of messages.filter((m) => !done.has(m.id))) {
+    const [, verb, to, outDay, backDay] =
+      m.message?.match(/\[(KUPIONE|COFNIJ|DODAJ|USUN) ([A-Z]{3}) (\d{4}-\d\d-\d\d)(?: (\d{4}-\d\d-\d\d))?\]/) ?? [];
+    if (!verb) continue;
+    done.add(m.id);
+    commands.push({ verb, to, outDay, backDay, time: m.time });
+  }
+  commandIds = [...done].slice(-100);
+} catch (err) {
+  // Bez treści błędu z adresem, bo nazwa kanału jest tajna.
+  console.warn(`Kanał ntfy: nie udało się odczytać (${err.name})`);
+}
+
+// Łączenie terminów stałych z dodanymi na stronie jest wspólne ze stroną, więc kod jest tylko w template.html.
+const shared = template.match(/\/\/ <terminy>([\s\S]*?)\/\/ <\/terminy>/)[1];
+const { isBack, applyPlan, withPlan } = await import(`data:text/javascript,${encodeURIComponent(`${shared}\nexport { isBack, applyPlan, withPlan };`)}`);
+
+// Dni dodane plusikiem: [{ to, out, backs }]. Limity chronią przed pomyłką w dacie i zbyt wieloma zapytaniami.
+let plan = previous?.plan ?? [];
+const realDay = (d) => !Number.isNaN(Date.parse(d)) && shiftDay(d, 0) === d;
+for (const { verb, to, outDay: out, backDay: back } of commands) {
+  if (verb === 'USUN') plan = applyPlan(plan, { to, out, back, add: false });
+  if (verb !== 'DODAJ' || !TRIPS.some((t) => t.to === to) || !realDay(out) || out < today || out > shiftDay(today, 365)) continue;
+  if (back && (!realDay(back) || back <= out || back > shiftDay(out, 90))) continue;
+  const next = applyPlan(plan, { to, out, back, add: true });
+  if (next.length <= 20 && next.every((p) => p.backs.length <= 10)) plan = next;
+}
+plan = plan.filter((p) => (p.out >= today || p.backs.at(-1) >= today)
+  && (p.backs.length || !TRIPS.some((t) => t.to === p.to && p.out >= t.out && p.out <= (t.outTo ?? t.out))));
+
+const base = TRIPS.map((t) => ({ id: t.to, outTo: t.out, people: PEOPLE, ...t })).map((t) => {
+  const days = [];
+  for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
+    if (d > t.outTo) days.push(d);
+  }
+  return { ...t, days };
+});
+const allTrips = withPlan(base, plan);
+const trips = allTrips.filter((t) => t.outTo >= today);
 
 // Lista tras jest sprawdzana przy każdym pełnym pobraniu, więc nowe połączenie (np. Cagliari) pojawi się samo.
 let routes = previous?.routes?.map((r) => r.code) ?? ['BRI', 'AHO'];
@@ -115,7 +171,7 @@ if (full) try {
 
 // Pobiera najtańszy lot na każdy dzień miesiąca. Gdy się nie uda, zostają poprzednie ceny,
 // a strona pokazuje ostrzeżenie.
-async function fetchMonth(from, to, month, old) {
+async function fetchMonth(from, to, month, old, problems = errors) {
   try {
     const data = await getJson(
       `https://services-api.ryanair.com/farfnd/v4/oneWayFares/${from}/${to}/cheapestPerDay` +
@@ -137,7 +193,7 @@ async function fetchMonth(from, to, month, old) {
         };
       });
   } catch (err) {
-    errors.push(`${from}-${to} ${month}: ${err.message}`);
+    problems.push(`${from}-${to} ${month}: ${err.message}`);
     return old.filter((f) => f.to === to && (f.from ?? from) === from && f.departure.startsWith(month));
   } finally {
     await sleep(250);
@@ -147,7 +203,7 @@ async function fetchMonth(from, to, month, old) {
 const flights = [];
 for (const to of routes) {
   for (const month of months) {
-    if (full || TRIPS.some((t) => t.to === to && [t.out, t.outTo].some((d) => d?.startsWith(month)))) {
+    if (full || trips.some((t) => t.to === to && [t.out, t.outTo].some((d) => d?.startsWith(month)))) {
       flights.push(...await fetchMonth(ORIGIN, to, month, oldFlights));
     } else {
       flights.push(...oldFlights.filter((f) => f.to === to && f.departure.startsWith(month)));
@@ -156,19 +212,6 @@ for (const to of routes) {
 }
 
 // Powroty tylko dla zaplanowanych wyjazdów, razem z dniami tuż przed i po terminie.
-const shiftDay = (day, n) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-const today = new Date().toLocaleDateString('sv-SE');
-const trips = TRIPS.map((t) => ({ id: t.to, outTo: t.out, people: PEOPLE, ...t })).filter((t) => t.outTo >= today).map((t) => {
-  const days = [];
-  for (let d = shiftDay(t.backFrom, -NEARBY_DAYS); d <= shiftDay(t.backTo, NEARBY_DAYS); d = shiftDay(d, 1)) {
-    if (d > t.outTo) days.push(d);
-  }
-  return { ...t, days };
-});
 const returnMonths = new Set(trips.flatMap((t) => t.days.map((d) => `${t.to}|${d.slice(0, 7)}`)));
 const returns = [];
 for (const key of returnMonths) {
@@ -180,6 +223,36 @@ const tripFlights = [];
 for (const key of new Set(trips.filter((t) => !routes.includes(t.to)).map((t) => `${t.to}|${t.out.slice(0, 7)}`))) {
   const [to, month] = key.split('|');
   tripFlights.push(...await fetchMonth(ORIGIN, to, month, previous?.tripFlights ?? []));
+}
+
+// Loty na cały rok we wszystkich kierunkach, żeby dzień dodany plusikiem od razu miał cenę: { 'KTW-BGY': { dzień: [cena, odlot, przylot] } }.
+// To dodatek: błąd zostawia poprzednie dane i nie psuje cen wyjazdów.
+let calendar = previous?.calendar ?? null;
+if (full || !calendar) {
+  const fresh = {}, problems = [], fetched = [...flights, ...tripFlights, ...returns];
+  for (const to of new Set(TRIPS.map((t) => t.to))) {
+    for (const [from, dest] of [[ORIGIN, to], [to, ORIGIN]]) {
+      const route = `${from}-${dest}`, days = fresh[route] = {};
+      for (const month of months) {
+        const same = (f) => f.from === from && f.to === dest && f.departure.startsWith(month);
+        let list = fetched.filter(same);
+        if (!list.length) {
+          const before = problems.length;
+          list = await fetchMonth(from, dest, month, [], problems);
+          if (problems.length > before) {
+            for (const [day, f] of Object.entries(calendar?.[route] ?? {})) if (day.startsWith(month)) days[day] = f;
+            // Przy awarii serwera nie ma sensu pytać o każdy miesiąc osobno.
+            if (problems.length >= 3) break;
+          }
+        }
+        for (const f of list) days[f.departure.slice(0, 10)] = [f.price, f.departure.slice(11, 16), f.arrival.slice(0, 16)];
+      }
+      if (problems.length >= 3) break;
+    }
+    if (problems.length >= 3) break;
+  }
+  if (problems.length < 3) calendar = fresh;
+  problems.forEach((p) => console.warn(`Kalendarz: ${p}`));
 }
 
 // Kursy walut krajów docelowych. Gdy NBP nie odpowie, zostaje poprzedni kurs ze swoją datą.
@@ -226,21 +299,22 @@ async function pastYear(place, from, until, year) {
     rain: d.precipitation_sum.filter((mm) => mm >= 1).length, sea: sea && mean(sea.hourly.sea_surface_temperature) };
 }
 const weather = {};
-for (const t of TRIPS.filter((t) => PLACES[t.to] && t.backTo >= today)) {
-  const id = t.id ?? t.to, place = PLACES[t.to], old = previous?.weather?.[id];
-  const same = old?.from === t.out && old?.until === t.backTo;
-  const w = weather[id] = same ? { ...old } : { name: t.name, city: place.city, from: t.out, until: t.backTo };
+// Dodany wyjazd, który przejął powroty od stałego, ma prawie te same dni, więc nie potrzebuje osobnej pogody.
+for (const t of allTrips.map((t) => ({ ...t, until: t.backTo ?? t.added.at(-1) })).filter((t) => PLACES[t.to] && t.until >= today && !(t.mine && t.backTo))) {
+  const id = t.id, place = PLACES[t.to], old = previous?.weather?.[id];
+  const same = old?.from === t.out && old?.until === t.until;
+  const w = weather[id] = same ? { ...old } : { name: t.name, city: place.city, from: t.out, until: t.until };
   try {
     // Po jednym roku, od najnowszego, bo serwis odrzuca wiele zapytań naraz. Po błędzie następna próba zaczyna od brakującego.
     const missing = CLIMATE_YEARS - (w.years?.length ?? 0);
     for (let i = 0; i < missing && (full || !same); i++) {
       const year = Number(t.out.slice(0, 4)) - 1 - (w.years?.length ?? 0);
-      w.years = [...w.years ?? [], await pastYear(place, t.out, t.backTo, year)];
+      w.years = [...w.years ?? [], await pastYear(place, t.out, t.until, year)];
     }
     const end = shiftDay(today, FORECAST_DAYS - 1);
     if (t.out <= end && !(Date.now() - new Date(w.forecastAt) < FORECAST_EVERY_HOURS * 3600e3)) {
       const { daily: d } = await meteo('api', place.at, {
-        start_date: t.out > today ? t.out : today, end_date: t.backTo < end ? t.backTo : end,
+        start_date: t.out > today ? t.out : today, end_date: t.until < end ? t.until : end,
         daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
       });
       w.forecast = d.time.map((day, i) => ({ day, code: d.weather_code[i], max: d.temperature_2m_max[i],
@@ -252,35 +326,19 @@ for (const t of TRIPS.filter((t) => PLACES[t.to] && t.backTo >= today)) {
   }
 }
 
-// Kupione wyjazdy. Przycisk na stronie wysyła na prywatny kanał ntfy wiadomość z kodem, a tu ją odczytujemy.
+// Kupione wyjazdy.
 const bought = { ...previous?.bought };
-let commandIds;
 const legOf = (f) => ({ departure: f.departure, arrival: f.arrival, price: f.price });
-if (process.env.NTFY_TOPIC) try {
-  const res = await fetch(`https://ntfy.sh/${process.env.NTFY_TOPIC}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const messages = (await res.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
-    .filter((m) => m.event === 'message' && m.time * 1000 > Date.now() - 12 * 3600e3);
-  const done = new Set(previous?.commandIds ?? []);
-  for (const m of messages.filter((m) => !done.has(m.id))) {
-    const [, verb, to, outDay, backDay] =
-      m.message?.match(/\[(KUPIONE|COFNIJ) ([A-Z]{3}) (\d{4}-\d\d-\d\d) (\d{4}-\d\d-\d\d)\]/) ?? [];
-    if (!verb) continue;
-    done.add(m.id);
-    if (verb === 'COFNIJ') {
-      const id = Object.keys(bought).find((k) => k.slice(0, 3) === to && bought[k].out.departure.startsWith(outDay) && bought[k].back.departure.startsWith(backDay));
-      delete bought[id];
-      continue;
-    }
-    const trip = trips.find((t) => t.to === to && outDay >= t.out && outDay <= t.outTo && t.days.includes(backDay));
-    const out = [...flights, ...tripFlights].find((f) => f.to === to && f.departure.startsWith(outDay));
-    const back = returns.find((f) => f.from === to && f.departure.startsWith(backDay));
-    if (trip && out && back) bought[trip.id] = { name: trip.name, people: trip.people, at: new Date(m.time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
+for (const { verb, to, outDay, backDay, time } of commands.filter((c) => c.backDay)) {
+  if (verb === 'COFNIJ') {
+    const id = Object.keys(bought).find((k) => k.slice(0, 3) === to && bought[k].out.departure.startsWith(outDay) && bought[k].back.departure.startsWith(backDay));
+    delete bought[id];
   }
-  commandIds = [...done].slice(-100);
-} catch (err) {
-  // Bez treści błędu z adresem, bo nazwa kanału jest tajna.
-  console.warn(`Kanał ntfy: nie udało się odczytać (${err.name})`);
+  if (verb !== 'KUPIONE') continue;
+  const trip = trips.find((t) => t.to === to && outDay >= t.out && outDay <= t.outTo && t.days.includes(backDay));
+  const out = [...flights, ...tripFlights].find((f) => f.to === to && f.departure.startsWith(outDay));
+  const back = returns.find((f) => f.from === to && f.departure.startsWith(backDay));
+  if (trip && out && back) bought[trip.id] = { name: trip.name, people: trip.people, at: new Date(time * 1000).toISOString(), out: legOf(out), back: legOf(back), sent: [] };
 }
 
 // Przypomnienia o odprawie. Każde wychodzi raz, a spóźnione tylko wtedy, gdy nadal ma sens.
@@ -325,8 +383,7 @@ const shortDay = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
 for (const t of trips) {
   const outs = [...flights, ...tripFlights].filter((f) => f.to === t.to
     && f.departure.slice(0, 10) >= t.out && f.departure.slice(0, 10) <= t.outTo);
-  const backs = returns.filter((f) => f.from === t.to
-    && f.departure.slice(0, 10) >= t.backFrom && f.departure.slice(0, 10) <= t.backTo);
+  const backs = returns.filter((f) => f.from === t.to && isBack(t, f.departure.slice(0, 10)));
   const shown = returns.filter((f) => f.from === t.to && t.days.includes(f.departure.slice(0, 10)));
   const seen = new Set();
   for (const f of [...outs, ...shown]) {
@@ -344,8 +401,10 @@ for (const t of trips) {
   for (const f of [...outs, ...backs]) {
     if (f.price > TARGET_PRICE || bought[t.id]) continue;
     const key = `${f.from ?? ORIGIN}-${f.to}|${f.departure.slice(0, 10)}`;
+    // Ten sam powrót może należeć do dwóch wyjazdów, a alert ma być jeden.
+    const repeated = targets[key];
     targets[key] = true;
-    if (!previous?.targets?.[key]) {
+    if (!previous?.targets?.[key] && !repeated) {
       hits.push(`${t.name}, ${outs.includes(f) ? 'wylot' : 'powrót'} ${shortDay(f.departure)} o ${f.departure.slice(11, 16)}: ` +
         `${zl(f.price)} za osobę. Dla ${t.people} osób: ${zl(f.price * t.people)}.`);
     }
@@ -376,10 +435,9 @@ if (drops.length) {
   await writeFile(ALERT_FILE, drops.join('\n\n'));
 }
 
-const template = await readFile(TEMPLATE_FILE, 'utf8');
 const result = {
   // Wersja wyglądu strony: gdy się zmieni, przycisk "Odśwież" wczytuje całą stronę od nowa.
-  page: createHash('sha256').update(template.replaceAll('\r', '')).digest('hex').slice(0, 12),
+  page: createHash('sha256').update(template).digest('hex').slice(0, 12),
   updatedAt: errors.length ? previous?.updatedAt ?? null : now,
   attemptedAt: now,
   fullAt: full && !errors.length ? now : previous?.fullAt ?? null,
@@ -389,6 +447,9 @@ const result = {
   people: PEOPLE,
   origin: ORIGIN,
   months,
+  base,
+  plan,
+  calendar,
   trips,
   returns,
   tripFlights,

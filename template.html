@@ -154,6 +154,10 @@
   .days b { font-weight: 600; }
   .days small { font-size: .9rem; font-weight: 400; color: var(--muted); } .days small.drop { color: var(--good); } .days small.rise { color: var(--bad); }
   .days button > :nth-child(even) { text-align: right; }
+  .days .added { display: grid; grid-template-columns: 1fr 48px; gap: 6px; } .days .added .drop-day { display: grid; place-items: center; min-height: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
+  .leaf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; } .leaf-head h3 { margin: 0; }
+  .plus { flex: none; width: 48px; height: 48px; padding: 0; border-radius: 50%; font-size: 1.7rem; line-height: 1; color: var(--ink); background: rgb(255 240 200 / .16); border: 1px solid currentColor; } .plus:hover { background: rgb(255 240 200 / .38); }
+  #day-input { color-scheme: dark; } .days button.wait { grid-template-columns: 1fr; } .days button.wait small { text-align: left; }
   .days .none { color: var(--muted); border: 1px dashed var(--line); display: block; padding: 10px 14px; min-height: 0; }
   .plan .paper { padding: 26px; } .plan .sealed { align-items: flex-start; }
   .plan .actions { gap: 8px; } .plan .actions > * { flex: 1 1 auto; padding: 0 12px; }
@@ -399,9 +403,16 @@
     <div id="g-body"></div>
   </section>
 
+  <dialog id="day" aria-labelledby="day-title"><form method="dialog">
+    <h3 id="day-title"></h3>
+    <p id="day-hint" class="muted"></p>
+    <input id="day-input" type="date" aria-labelledby="day-title">
+    <p id="day-error" class="rise" role="alert"></p>
+    <div class="actions"><button value="ok" id="day-ok" class="btn">Dodaj</button><button value="no" class="ghost" formnovalidate>Anuluj</button></div>
+  </form></dialog>
   <dialog id="channel" aria-labelledby="channel-title"><form method="dialog">
     <h3 id="channel-title">Połącz z powiadomieniami</h3>
-    <p>Wpisz nazwę Waszego kanału z aplikacji ntfy. Dzięki temu wyłączą się alerty o tym wyjeździe i przyjdą przypomnienia o odprawie. Nazwa zostanie zapamiętana tylko w tym telefonie.</p>
+    <p>Wpisz nazwę Waszego kanału z aplikacji ntfy. Tędy strona przekazuje dodane dni i kupione wyjazdy, żeby działały alerty o cenach i przypomnienia o odprawie. Nazwa zostanie zapamiętana tylko w tym telefonie.</p>
     <input id="channel-name" aria-label="Nazwa kanału ntfy" autocomplete="off" autocapitalize="none" spellcheck="false">
     <p id="channel-error" class="rise" role="alert"></p>
     <div class="actions"><button value="ok" id="channel-ok" class="btn">Połącz</button><button value="skip" class="ghost" id="channel-skip" formnovalidate>Bez powiadomień</button></div>
@@ -437,6 +448,36 @@ function changeCell(f) {
 }
 
 // Każdy wyjazd może mieć własną liczbę osób.
+// Ten fragment czyta też update.mjs, więc strona i skrypt tak samo łączą terminy.
+// <terminy>
+const isBack = (t, day) => day >= t.backFrom && day <= t.backTo || !!t.added?.includes(day);
+// Zmiana w dniach dodanych plusikiem: sam wylot albo powrót do danego wylotu.
+function applyPlan(plan, { to, out, back, add }) {
+  const old = plan.find((p) => p.to === to && p.out === out), rest = plan.filter((p) => p !== old);
+  if (!add) return old && back ? [...rest, { ...old, backs: old.backs.filter((d) => d !== back) }] : rest;
+  return [...rest, { to, out, backs: [...new Set([...old?.backs ?? [], ...back ? [back] : []])].sort() }];
+}
+function withPlan(base, plan) {
+  const trips = base.map((t) => ({ ...t, added: [] }));
+  for (const p of [...plan].sort((a, b) => a.out.localeCompare(b.out))) {
+    const kin = base.filter((t) => t.to === p.to);
+    if (!kin.length) continue;
+    let t = trips.find((x) => x.to === p.to && !x.mine && p.out >= x.out && p.out <= x.outTo);
+    if (!t) {
+      // Wylot najwyżej 3 dni od stałego terminu dostaje te same dni powrotu. Dalszy to osobny wyjazd.
+      const gap = (a, b) => (Date.parse(a) - Date.parse(b)) / 864e5;
+      const near = kin.find((k) => gap(k.out, p.out) <= 3 && gap(p.out, k.outTo) <= 3 && p.out < k.backTo);
+      t = { id: `${p.to}-${p.out}`, name: kin[0].name, to: p.to, currency: kin[0].currency, people: kin[0].people, out: p.out, outTo: p.out,
+        backFrom: near?.backFrom ?? null, backTo: near?.backTo ?? null, days: near ? near.days.filter((d) => d > p.out) : [], added: [], mine: true, wizz: near?.wizz };
+      trips.push(t);
+    }
+    t.added = [...new Set([...t.added, ...p.backs])].sort();
+    t.days = [...new Set([...t.days, ...t.added])].sort();
+  }
+  return trips;
+}
+// </terminy>
+
 // Wyjazd ma id: kod lotniska, a przy kolejnym wyjeździe do tego samego miasta kod z dopiskiem.
 const cityOf = (id) => id.slice(0, 3);
 const peopleOf = (D, id) => D.trips.find((t) => t.id === id || t.to === id)?.people ?? D.people ?? 1;
@@ -485,6 +526,8 @@ function render() {
     $('fresh').textContent = 'Brak danych. Uruchom w tym folderze: node update.mjs';
     return;
   }
+  fillFromCalendar(D);
+  if (D.base) D.trips = withPlan(D.base, planOf(D)).filter((t) => t.outTo >= new Date().toLocaleDateString('sv-SE'));
   const L = D.limits;
   const names = Object.fromEntries(D.routes.map((r) => [r.code, r]));
   const now = Date.now();
@@ -562,7 +605,7 @@ function render() {
 // Zakładka Loty: wylot i powrót wybiera się osobno, a suma liczy się obok.
 function renderPlan(D, flights) {
   if (!D.trips.length) { $('t-chips').replaceChildren(); $('trips').replaceChildren(el('p', 'Wszystkie zaplanowane wyjazdy już się odbyły.', 'card')); return; }
-  const t = D.trips.find((x) => x.id === place) ?? D.trips[0], people = peopleOf(D, t.id);
+  const t = D.trips.find((x) => x.id === place) ?? D.trips.find((x) => x.to === cityOf(place ?? '')) ?? D.trips[0], people = peopleOf(D, t.id);
   place = t.id;
   // Jeden przycisk na miasto. Gdy miasto ma kilka terminów, wszystkie dni wylotu są obok siebie, a powroty pasują do wybranego.
   const same = D.trips.filter((x) => x.to === t.to);
@@ -571,25 +614,50 @@ function renderPlan(D, flights) {
   const allOuts = [...flights, ...D.tripFlights].filter((f) => f.to === t.to && same.some((x) => inTrip(f, x.out, x.outTo ?? x.out)) && new Date(f.departure) > Date.now());
   const outs = allOuts.filter((f) => inTrip(f, t.out, t.outTo ?? t.out));
   const backs = D.returns.filter((f) => f.from === t.to && t.days.includes(f.departure.slice(0, 10)));
-  const mine = backs.filter((f) => inTrip(f, t.backFrom, t.backTo));
+  const mine = backs.filter((f) => isBack(t, f.departure.slice(0, 10)));
   const pick = (list, day, fallback) => list.find((f) => f.departure.startsWith(day ?? '-')) ?? [...fallback].sort(byPrice)[0];
   const out = pick(outs, chosenOut[t.id], outs), back = pick(backs, chosenBack[t.id], mine.length ? mine : backs);
 
   const column = (title, dayList, list, selected, planned, chosen, kind) => {
-    const col = el('div', null, 'leaf'), box = el('div', null, 'days');
+    const col = el('div', null, 'leaf'), box = el('div', null, 'days'), head = el('div', null, 'leaf-head'), plus = el('button', '+', 'plus');
+    plus.type = 'button';
+    plus.setAttribute('aria-label', kind === 'out' ? 'Dodaj dzień wylotu' : 'Dodaj dzień powrotu');
+    plus.addEventListener('click', () => addDay(D, t, kind, out?.departure.slice(0, 10) ?? t.out));
+    // Dni dodane plusikiem można usunąć krzyżykiem.
+    const removable = (day, row) => {
+      const op = kind === 'out' ? same.some((x) => x.mine && x.out === day) && { to: t.to, out: day } : t.added.includes(day) && { to: t.to, out: planKey(D, t, day), back: day };
+      if (!op) return row;
+      const wrap = el('div', null, 'added'), x = el('button', '×', 'drop-day');
+      x.type = 'button';
+      x.setAttribute('aria-label', `Usuń ${dayMonth(day + 'T12:00')}`);
+      x.addEventListener('click', () => changePlan(D, t, { ...op, add: false }));
+      wrap.append(row, x);
+      return wrap;
+    };
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', title);
     box.append(...dayList.map((day) => {
       const f = list.find((x) => x.departure.startsWith(day)), label = dayMonth(day + 'T12:00');
       if (!f) {
-        const none = el('div', `${label}: brak lotu Ryanair`, 'none'), w = t.wizz;
+        const none = el('div', `${label}: ${missing(D, t, kind, day)}`, 'none'), w = t.wizz;
         if (kind === 'back' && w?.day === day) {
           none.textContent = `${label}, ${w.time}: Wizz Air, ${zl(w.price)} za osobę. Cena wpisana ręcznie ${new Date(w.checked + 'T12:00').toLocaleDateString('pl-PL')}, nie odświeża się. `;
           const a = el('a', 'Sprawdź w Wizz Air');
           a.href = 'https://wizzair.com/pl-pl'; a.target = '_blank'; a.rel = 'noopener';
           none.append(a);
         }
-        return none;
+        // Dodany wylot da się zaznaczyć, zanim pobierze się cena, żeby dodać do niego powrót.
+        const own = kind === 'out' && same.find((x) => x.mine && x.out === day);
+        if (own) {
+          const b = el('button', null, 'mine wait');
+          b.type = 'button';
+          b.dataset.key = kind + day;
+          b.setAttribute('aria-pressed', own === t);
+          b.append(el('b', label), el('small', missing(D, t, kind, day)));
+          b.addEventListener('click', () => { place = own.id; render(); });
+          return removable(day, b);
+        }
+        return removable(day, none);
       }
       const b = el('button', null, planned(day) ? 'mine' : ''), diff = f.before == null ? 0 : f.price - f.before;
       b.type = 'button';
@@ -600,13 +668,16 @@ function renderPlan(D, flights) {
       b.addEventListener('click', () => {
         if (kind === 'out') place = same.find((x) => day >= x.out && day <= (x.outTo ?? x.out)).id;
         chosen[place] = day; render(); $('trips').querySelector(`[data-key="${kind + day}"]`)?.focus({ preventScroll: true }); });
-      return b;
+      return removable(day, b);
     }));
-    col.append(el('h3', title), box);
+    if (!dayList.length) box.append(el('div', 'Dodaj dzień powrotu plusikiem.', 'none'));
+    head.append(el('h3', title), plus);
+    col.append(head, box);
     return col;
   };
   const outDays = [];
   for (const x of same) for (const d = new Date(x.out + 'T12:00Z'); d.toISOString().slice(0, 10) <= (x.outTo ?? x.out); d.setUTCDate(d.getUTCDate() + 1)) outDays.push(d.toISOString().slice(0, 10));
+  outDays.sort();
 
   const sum = el('div', null, 'paper');
   sum.append(el('h3', `Razem: ${t.name}`));
@@ -617,11 +688,12 @@ function renderPlan(D, flights) {
     const actions = el('div', null, 'actions');
     actions.append(bookingLink(out, D, back), buyButton(D, t, out, back));
     sum.append(actions);
-  } else sum.append(el('p', 'Brakuje lotu w jedną ze stron, więc nie da się policzyć sumy.'));
+  } else sum.append(el('p', t.days.length ? 'Brakuje lotu w jedną ze stron, więc nie da się policzyć sumy.' : 'Dodaj dzień powrotu, żeby policzyć sumę.'));
   const plan = el('div', null, 'plan');
   plan.append(column('Wylot z Katowic', outDays, allOuts, out, () => true, chosenOut, 'out'),
-    column('Powrót do Katowic', t.days, backs, back, (d) => d >= t.backFrom && d <= t.backTo, chosenBack, 'back'), sum);
-  $('trips').replaceChildren(plan);
+    column('Powrót do Katowic', t.days, backs, back, (d) => isBack(t, d), chosenBack, 'back'), sum);
+  const note = planNote(t);
+  $('trips').replaceChildren(plan, ...note ? [el('p', note, 'muted')] : []);
 }
 
 // Ocena jako lakowa pieczęć: zielona radzi kupić, czerwona czekać lub obserwować.
@@ -680,7 +752,7 @@ function renderRanking(D, flights) {
   const bought = boughtTrips(D);
   const pairs = D.trips.filter((t) => !bought[t.id]).flatMap((t) => {
     const outs = [...flights, ...D.tripFlights].filter((f) => f.to === t.to && inTrip(f, t.out, t.outTo ?? t.out) && new Date(f.departure) > Date.now());
-    const backs = D.returns.filter((f) => f.from === t.to && inTrip(f, t.backFrom, t.backTo));
+    const backs = D.returns.filter((f) => f.from === t.to && isBack(t, f.departure.slice(0, 10)));
     return outs.flatMap((out) => backs.map((back) => ({ t, out, back, total: out.price + back.price })));
   }).sort((a, b) => a.total - b.total);
   const actions = ({ t, out, back }) => { const a = el('div', null, 'actions'); a.append(bookingLink(out, D, back), buyButton(D, t, out, back)); return a; };
@@ -774,6 +846,97 @@ function boughtTrips(D) {
   }
   store.set('pending', pending);
   return all;
+}
+// Dni dodane plusikiem. Zmiana jest widoczna od razu, a kanał przekazuje ją skryptowi z cenami.
+const HOLD = 20 * 6e4;
+function planOf(D) {
+  const has = (plan, o) => { const p = plan.find((x) => x.to === o.to && x.out === o.out); return o.back ? !!p?.backs.includes(o.back) : !!p; };
+  const ops = (store.get('plan') ?? []).filter((o) => has(D.plan ?? [], o) !== o.add && (o.local || Date.now() - o.at < 12 * 3600e3));
+  store.set('plan', ops);
+  return ops.reduce(applyPlan, D.plan ?? []);
+}
+// Wylot, pod którym zapisano dodany powrót. Stały wyjazd może mieć kilka dni wylotu.
+const planKey = (D, t, back) => planOf(D).find((p) => p.to === t.to && p.out >= t.out && p.out <= t.outTo && p.backs.includes(back))?.out ?? t.out;
+// Miesiące spoza stałych terminów są w kalendarzu całego roku, więc dodany dzień ma cenę od razu.
+function fillFromCalendar(D) {
+  if (!D.calendar || D.filled) return;
+  for (const [route, days] of Object.entries(D.calendar)) {
+    const [from, to] = route.split('-'), out = from === D.origin, target = out ? D.tripFlights : D.returns;
+    const known = new Set([...target, ...out ? D.flights : []].filter((f) => (f.from ?? D.origin) === from && f.to === to).map((f) => f.departure.slice(0, 7)));
+    for (const [day, [price, at, arrival]] of Object.entries(days)) {
+      if (!known.has(day.slice(0, 7))) target.push({ from, to, departure: `${day}T${at}:00`, arrival: `${arrival}:00`, price, before: null });
+    }
+  }
+  D.filled = true;
+}
+const monthKnown = (list, day) => list.some((f) => f.departure.startsWith(day.slice(0, 7)));
+const allLegs = (D, t, kind) => kind === 'out' ? [...D.flights, ...D.tripFlights].filter((f) => f.to === t.to) : D.returns.filter((f) => f.from === t.to);
+const missing = (D, t, kind, day) => monthKnown(allLegs(D, t, kind), day) ? 'brak lotu Ryanair' : 'lotów w tym miesiącu nie ma jeszcze w sprzedaży. Cena pojawi się sama';
+// Co się dzieje z dniami, których skrypt z cenami jeszcze nie potwierdził.
+function planNote(t) {
+  const ops = (store.get('plan') ?? []).filter((o) => o.add && o.to === t.to);
+  if (ops.some((o) => o.local)) return 'Dodane dni są zapisane tylko w tym telefonie i nie mają alertów. Żeby to zmienić, usuń je, dodaj ponownie i połącz stronę z ntfy.';
+  if (ops.some((o) => Date.now() - o.at > HOLD)) return 'Brak potwierdzenia dodanych dni od ponad 20 minut. Usuń je i dodaj ponownie, sprawdzając nazwę kanału.';
+  return ops.length ? 'Dodane dni wysłane. Alerty o cenie włączą się w ciągu około 10 minut.' : '';
+}
+function askDay(title, hint, min, max, problem) {
+  const box = $('day'), input = $('day-input');
+  $('day-title').textContent = title;
+  $('day-hint').textContent = hint;
+  $('day-error').textContent = '';
+  Object.assign(input, { min, max, value: '' });
+  return new Promise((resolve) => {
+    const check = (e) => {
+      const v = input.value, text = !v ? 'Wybierz dzień.' : v < min || v > max ? `Wybierz dzień od ${dayMonth(min + 'T12:00')} do ${new Date(max + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}.` : problem(v);
+      if (text) { e.preventDefault(); $('day-error').textContent = text; }
+    };
+    $('day-ok').addEventListener('click', check);
+    box.returnValue = '';
+    box.addEventListener('close', () => { $('day-ok').removeEventListener('click', check); resolve(box.returnValue === 'ok' ? input.value : null); }, { once: true });
+    box.showModal();
+  });
+}
+async function addDay(D, t, kind, out) {
+  const shift = (day, n) => new Date(Date.parse(day + 'T12:00Z') + n * DAY).toISOString().slice(0, 10), today = new Date().toLocaleDateString('sv-SE');
+  const taken = (day) => kind === 'out' ? D.trips.some((x) => x.to === t.to && day >= x.out && day <= x.outTo) : isBack(t, day);
+  const day = await askDay(`${t.name}: ${kind === 'out' ? 'nowy dzień wylotu' : 'nowy dzień powrotu'}`,
+    kind === 'out' ? 'Wybierz dzień wylotu z Katowic.' : `Powrót do Katowic po wylocie ${dayMonth(out + 'T12:00')}.`,
+    kind === 'out' ? today : shift(out, 1), kind === 'out' ? shift(today, 365) : shift(out, 90), (v) => {
+      if (taken(v)) return 'Ten dzień już jest na liście.';
+      const legs = allLegs(D, t, kind);
+      if (!monthKnown(legs, v) || legs.some((f) => f.departure.startsWith(v))) return '';
+      const near = legs.map((f) => f.departure.slice(0, 10)).filter((d) => d >= (kind === 'out' ? today : shift(out, 1)) && !taken(d))
+        .sort((a, b) => Math.abs(Date.parse(a) - Date.parse(v)) - Math.abs(Date.parse(b) - Date.parse(v))).slice(0, 3).sort();
+      return `Tego dnia Ryanair nie ma lotu na tej trasie.${near.length ? ` Najbliższe: ${near.map((d) => dayMonth(d + 'T12:00')).join('; ')}.` : ''}`;
+    });
+  if (day) await changePlan(D, t, kind === 'out' ? { to: t.to, out: day, add: true } : { to: t.to, out, back: day, add: true });
+}
+async function changePlan(D, t, op) {
+  const same = (o) => o.to === op.to && o.out === op.out && (o.back === op.back || !op.back && !op.add);
+  const ops = store.get('plan') ?? [], waiting = ops.find((o) => same(o) && o.add), late = waiting && !waiting.local && Date.now() - waiting.at > HOLD;
+  // Dzień, którego skrypt jeszcze nie zna, wystarczy usunąć z telefonu.
+  let channel = !op.add && (waiting?.local || late) ? '' : store.get('channel');
+  if (late) store.set('channel', null);
+  if (channel == null) channel = await askChannel(op.add);
+  if (channel == null) return;
+  if (channel) {
+    const day = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+    try {
+      const res = await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic: channel, priority: 2,
+        title: op.add ? 'Dodano dzień do planu' : 'Usunięto dzień z planu',
+        message: `${t.name}, wylot ${day(op.out)}${op.back ? `, powrót ${day(op.back)}` : ''} [${op.add ? 'DODAJ' : 'USUN'} ${op.to} ${op.out}${op.back ? ` ${op.back}` : ''}]` }) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      alert('Nie udało się połączyć z ntfy. Sprawdź internet i spróbuj ponownie.');
+      return;
+    }
+    store.set('channel', channel);
+  }
+  const kept = ops.filter((o) => !same(o));
+  store.set('plan', op.add || channel ? [...kept, { ...op, local: !channel, at: Date.now() }] : kept);
+  if (op.add && op.back) chosenBack[t.id] = op.back;
+  if (op.add && !op.back) place = `${op.to}-${op.out}`;
+  render();
 }
 function askChannel(allowSkip) {
   const box = $('channel'), input = $('channel-name');
@@ -1015,14 +1178,14 @@ function journalLegs(D) {
       const [route, date] = key.split('|');
       const out = route === `${D.origin}-${t.to}`, back = route === `${t.to}-${D.origin}`;
       if (out && (date < t.out || date > (t.outTo ?? t.out)) || back && !t.days.includes(date) || !out && !back) return [];
-      const near = back && (date < t.backFrom || date > t.backTo) ? ' (dzień obok)' : '';
+      const near = back && !isBack(t, date) ? ' (dzień obok)' : '';
       const text = `${out ? 'wylot' : 'powrót'} ${day(date)}${near}`;
       return [{ key, text, name: `${t.name}, ${text}` }];
     });
     return { name: t.name, legs };
   });
   // Terminy tego samego miasta są w jednej grupie.
-  return [...new Set(groups.map((g) => g.name))].map((name) => ({ name, legs: groups.filter((g) => g.name === name).flatMap((g) => g.legs) }));
+  return [...new Set(groups.map((g) => g.name))].map((name) => ({ name, legs: groups.filter((g) => g.name === name).flatMap((g) => g.legs).filter((l, i, all) => all.findIndex((x) => x.key === l.key) === i) }));
 }
 
 const stamp = (ms) => new Date(ms).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
