@@ -238,7 +238,8 @@
 
   /* Scena po kliknięciu „Kupione” */
   #show { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: radial-gradient(90% 70% at 50% 40%, #2b3767, #0d1530 60%, #060a16); }
-  .android #show { background: radial-gradient(90% 70% at 50% 40%, #151b36, #070b1b 60%, #04060d); }
+  /* Przyciski animacji na Androidzie: kolory jako przejścia tonalne, z tego samego powodu co w steady(). */
+  .android .show-bar .ghost { color: transparent; background-color: transparent; background-image: linear-gradient(#ecc262, #ecc262), linear-gradient(#0d1530, #0d1530); -webkit-background-clip: text, border-box; background-clip: text, border-box; }
   html:has(#show) { overflow: hidden; } .lights circle { animation: glow 4s ease-in-out infinite; }
   #show > svg { position: absolute; inset: 0; width: 100%; height: 100%; } #show text { font-family: var(--serif); }
   .show-bar { position: absolute; z-index: 10; right: calc(14px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); display: flex; gap: 10px; } .show-bar .ghost { background: #0d1530; }
@@ -1899,12 +1900,20 @@ function voice(who) {
   s.onended = () => sound.playing.delete(s);
   s.start();
 }
-// Na Androidzie kolory animacji wychodzą zbyt jasne, więc tylko tam scena jest rysowana ciemniejszymi, bardziej kontrastowymi.
-// Cienie i średnie tony ciemnieją mocniej niż jasne. Zmiana jest w samych kolorach, więc nie spowalnia animacji.
-const darker = (markup) => markup.replace(/(fill|stroke|stop-color)="#([\da-f]{6}|[\da-f]{3})"/gi, (_, name, hex) => {
-  const parts = hex.length === 3 ? [...hex].map((c) => c + c) : hex.match(/../g);
-  return `${name}="#${parts.map((p) => { const v = parseInt(p, 16) / 255; return Math.round((v * .4 + v * v * .6) * 188 + 3).toString(16).padStart(2, '0'); }).join('')}"`;
-});
+// Tryb ciemny przeglądarki w telefonie z Androidem sam zmienia kolory: ciemne jednolite rozjaśnia (czarne buty robią się białe),
+// a bardzo jasne przejścia tonalne ściemnia. Dlatego tam cała scena jest odrobinę ciemniejsza, żeby nie było bardzo jasnych kolorów,
+// a każdy ciemny kolor jest zapisany jako przejście z niego samego w ten sam. Takich kolorów przeglądarka nie rusza.
+function steady(markup) {
+  const ids = new Map(), rgb = (hex) => (hex.length === 3 ? [...hex].map((c) => c + c) : hex.match(/../g)).map((p) => Math.round(parseInt(p, 16) * .8));
+  const drawn = markup.replace(/( )(fill|stroke|stop-color)="#([0-9a-f]{6}|[0-9a-f]{3})"/gi, (_, gap, name, hex) => {
+    const [r, g, b] = rgb(hex), color = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+    if (name === 'stop-color' || (r * 299 + g * 587 + b * 114) / 1000 > 158) return `${gap}${name}="${color}"`;
+    if (!ids.has(color)) ids.set(color, `flat${ids.size}`);
+    return `${gap}${name}="url(#${ids.get(color)})"`;
+  });
+  const defs = [...ids].map(([color, id]) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0"><stop stop-color="${color}"/><stop offset="1" stop-color="${color}"/></linearGradient>`).join('');
+  return drawn.replace('<defs>', () => `<defs>${defs}`);
+}
 function playShow(id, trip) {
   const to = cityOf(id);
   if (!motionOn() || $('show')) return;
@@ -1915,7 +1924,7 @@ function playShow(id, trip) {
   box.setAttribute('aria-label', `Animacja: otwieracie list i lecicie na miotle do Włoch. ${trip.name}.`);
   skip.type = mute.type = 'button';
   bar.append(mute, skip);
-  box.append(SVG(document.documentElement.classList.contains('android') ? darker(showMarkup(to, crew)) : showMarkup(to, crew)), bar);
+  box.append(SVG(document.documentElement.classList.contains('android') ? steady(showMarkup(to, crew)) : showMarkup(to, crew)), bar);
   document.body.append(box);
   // Iskry muszą być nad sceną, a okno dialogowe zasłania resztę strony.
   box.append(sparks);
