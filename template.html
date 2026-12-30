@@ -7,11 +7,12 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Loty">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a1020">
 <title>Loty z Katowic do Włoch</title>
 <style>
   :root {
-    color-scheme: dark;
+    color-scheme: dark; color-scheme: only dark;
     --night: #0a1020; --panel: #141c33; --panel-2: #1c2644; --line: #2f3b61;
     --ink: #f5edda; --muted: #b4b8cf; --gold: #ecc262; --gold-soft: #3a3118;
     --good: #8be0ab; --good-soft: #15392f; --bad: #ffa593;
@@ -237,6 +238,8 @@
 
   /* Scena po kliknięciu „Kupione” */
   #show { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: radial-gradient(90% 70% at 50% 40%, #2b3767, #0d1530 60%, #060a16); }
+  /* Na Androidzie kolory animacji wychodzą zbyt jasne, więc tylko tam scena jest przyciemniona. Nakładka jest lżejsza dla telefonu niż filtr. */
+  .android #show::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: rgb(6 8 20 / .24); }
   html:has(#show) { overflow: hidden; } .lights circle { animation: glow 4s ease-in-out infinite; }
   #show > svg { position: absolute; inset: 0; width: 100%; height: 100%; } #show text { font-family: var(--serif); }
   .show-bar { position: absolute; z-index: 10; right: calc(14px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); display: flex; gap: 10px; } .show-bar .ghost { background: #0d1530; }
@@ -427,6 +430,7 @@
 <canvas id="sparks" aria-hidden="true"></canvas>
 
 <script>
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 window.FLIGHTS = /*DATA*/null;
 const $ = (id) => document.getElementById(id);
 const zl = (n) => n.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00a0zł';
