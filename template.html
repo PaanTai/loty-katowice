@@ -238,8 +238,7 @@
 
   /* Scena po kliknięciu „Kupione” */
   #show { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; overflow: hidden; background: radial-gradient(90% 70% at 50% 40%, #2b3767, #0d1530 60%, #060a16); }
-  /* Na Androidzie kolory animacji wychodzą zbyt jasne, więc tylko tam scena jest przyciemniona. Nakładka jest lżejsza dla telefonu niż filtr. */
-  .android #show::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: rgb(6 8 20 / .24); }
+  .android #show { background: radial-gradient(90% 70% at 50% 40%, #151b36, #070b1b 60%, #04060d); }
   html:has(#show) { overflow: hidden; } .lights circle { animation: glow 4s ease-in-out infinite; }
   #show > svg { position: absolute; inset: 0; width: 100%; height: 100%; } #show text { font-family: var(--serif); }
   .show-bar { position: absolute; z-index: 10; right: calc(14px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); display: flex; gap: 10px; } .show-bar .ghost { background: #0d1530; }
@@ -1900,6 +1899,12 @@ function voice(who) {
   s.onended = () => sound.playing.delete(s);
   s.start();
 }
+// Na Androidzie kolory animacji wychodzą zbyt jasne, więc tylko tam scena jest rysowana ciemniejszymi, bardziej kontrastowymi.
+// Cienie i średnie tony ciemnieją mocniej niż jasne. Zmiana jest w samych kolorach, więc nie spowalnia animacji.
+const darker = (markup) => markup.replace(/(fill|stroke|stop-color)="#([\da-f]{6}|[\da-f]{3})"/gi, (_, name, hex) => {
+  const parts = hex.length === 3 ? [...hex].map((c) => c + c) : hex.match(/../g);
+  return `${name}="#${parts.map((p) => { const v = parseInt(p, 16) / 255; return Math.round((v * .4 + v * v * .6) * 188 + 3).toString(16).padStart(2, '0'); }).join('')}"`;
+});
 function playShow(id, trip) {
   const to = cityOf(id);
   if (!motionOn() || $('show')) return;
@@ -1910,7 +1915,7 @@ function playShow(id, trip) {
   box.setAttribute('aria-label', `Animacja: otwieracie list i lecicie na miotle do Włoch. ${trip.name}.`);
   skip.type = mute.type = 'button';
   bar.append(mute, skip);
-  box.append(SVG(showMarkup(to, crew)), bar);
+  box.append(SVG(document.documentElement.classList.contains('android') ? darker(showMarkup(to, crew)) : showMarkup(to, crew)), bar);
   document.body.append(box);
   // Iskry muszą być nad sceną, a okno dialogowe zasłania resztę strony.
   box.append(sparks);
